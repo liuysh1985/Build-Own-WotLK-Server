@@ -41,3 +41,10 @@ services:
   ac-tools:
     # vmap/mmap extractors are RAM-hungry; run this profile while the LLM is unloaded.
     mem_limit: ${DOCKER_TOOLS_MEM_LIMIT:-4g}
+    volumes:
+      # Extractors write maps/dbc/Cameras/vmaps/mmaps into their working dir
+      # (/azerothcore/env/client); mount the same data dir worldserver reads
+      # from. DOCKER_VOL_DATA is exported by start-server.sh / extract-maps.sh;
+      # the default matches the base compose's named volume. The client MPQ
+      # folder itself is mounted by the base file (${DOCKER_AC_CLIENT_FOLDER}).
+      - ${DOCKER_VOL_DATA:-ac-client-data}:/azerothcore/env/client

@@ -50,10 +50,37 @@ DOCKER_IMAGE_TAG=v20261113 docker compose build
 docker images
 ```
 
-## (Optional) Download Maps data
-In the AZ server first startup, it will try to download maps data(enUS only) from github repo [client-data](https://github.com/wowgaming/client-data). To speed up the downloading, we can download the required zip file using any tools and extract the zip file content to Server Data Directory.
+## (Optional) Maps data
+The server needs five data dirs — `maps/`, `dbc/`, `Cameras/`, `vmaps/`, `mmaps/` — under the runtime data dir (`<base-dir>/runtime/data`, bind-mounted read-only into `ac-worldserver` as `/azerothcore/env/dist/data`). Two ways to fill them:
 
-Alternatively, extract data from a real game client with the `tools` compose profile (`docker compose --profile tools run --rm ac-tools`). This works because the base compose file lives inside the clone, so the extractor image's build context resolves there.
+### Auto-download (default, enUS only)
+On first startup `ac-client-data-init` downloads a prebuilt `data.zip` from [wowgaming/client-data](https://github.com/wowgaming/client-data) and extracts it there. It is idempotent via a `data-version` marker inside the data dir (delete `runtime/data/data-version` to force a re-download). To speed things up you can also download the zip with any tool and extract it into the data dir yourself.
+
+### Extract from a real client (`extract-maps.sh`)
+Needed when the data must come from **your** client — e.g. a `zhCN` client — or when the download source is unreachable. The repo helper [`extract-maps.sh`](../extract-maps.sh) runs the compose `ac-tools` service (`acore/ac-wotlk-tools`, behind the `tools` profile — the base compose file lives inside the clone, so the image's build context resolves there) through the full pipeline — `map_extractor` → `vmap4_extractor` → `vmap4_assembler` → `mmaps_generator`. Both volumes come from the compose files: the client MPQ dir via the base file's `DOCKER_AC_CLIENT_FOLDER` mount, the output dir via this repo's `docker-compose.override.yml` (`DOCKER_VOL_DATA` → `/azerothcore/env/client`, the extractors' working dir) — i.e. straight into `<runtime-dir>/data`, which `ac-worldserver` already mounts read-only. No sudo needed; docker runs as the user.
+
+Run it **on the server machine** (after `sync-to-pc.sh` or `git pull`; the client files must live there too). Recommended order — start the stack once, stop it, extract, restart:
+
+```bash
+bash start-server.sh            # first boot: ac-db-import + auto-download fill runtime/data
+bash stop-server.sh
+bash extract-maps.sh --client-dir /path/to/client/Data --image-tag v20261113
+docker restart ac-worldserver   # worldserver loads map data at boot
+```
+
+The client dir must hold the MPQs in the multi-locale layout the extractors expect: `common.MPQ`, `patch*.MPQ` plus per-locale subdirs like `enUS/locale-enUS.MPQ`, `zhCN/locale-zhCN.MPQ` (this matches the multi-language packs in `docs/client.md`). Passing the client root (the folder with `Wow.exe` + `Data/`) also works — the script descends into `Data/` automatically.
+
+Useful flags:
+- `--steps map,vmap,assemble,mmaps` — run a subset; default is all four. Use it to resume/retry after a failure (e.g. `--steps assemble` after an interrupted `vmap`; `Buildings/` intermediate data is kept until `assemble` succeeds).
+- `--fresh` — wipe `maps/dbc/Cameras/vmaps/mmaps` in the output dir before extracting (clean replacement; keeps `data-version`, see notes).
+- `--dry-run` — print the plan + commands without running anything.
+- `--base-dir` / `--runtime-dir` / `--azerothcore-dir` / `--image-tag` — same meanings as in `start-server.sh`.
+
+Notes:
+- The run is capped at `DOCKER_TOOLS_MEM_LIMIT` (default `4g`) via the override's `ac-tools` `mem_limit`, and takes hours on typical hardware — run it with the local LLM unloaded. The script refuses to run while `ac-worldserver`/`ac-client-data-init` is up, and warns if `ac-llm` is running.
+- If the tools image for your tag is missing, the script builds it first (`docker compose --profile tools build ac-tools`, compiles from source).
+- `mmaps_generator` needs a `mmaps-config.yaml` that the tools image does not ship; the script stages the clone's copy into the data dir for the run and removes it afterwards.
+- **Existing data**: the extractors overwrite `maps/`, `dbc/`, `vmaps/`, `mmaps/` in place, but skip `Cameras/` files that already exist and refuse to run on a polluted `Buildings/` (the script auto-cleans that). Stale files not covered by a new extraction can therefore linger — the script reports what it finds in the output dir before running. For a clean replacement use `--fresh`, which wipes the five subdirs first. It deliberately keeps the `data-version` marker: deleting it (e.g. by wiping the whole data dir) would make `ac-client-data-init` re-download the auto-download zip on next startup and mix it back in.
 
 **Principle**: Server and client data must match. If you want to use a `zhCN` client, the server **MUST** use the data extracted from the same client.
 
