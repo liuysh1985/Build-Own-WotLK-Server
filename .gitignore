@@ -1,2 +1,11 @@
 .vscode/*
 opencode.json*
+
+# locale tooling
+tools/locale/out/
+tools/locale/**/*.env
+__pycache__/
+*.pyc
+
+# python venv (repo root)
+.venv/

@@ -4,12 +4,13 @@ Build a pure client which supports en-US and zh-CN(optional).
 ## Download and re-pack a usable client
 - (Recommended) Download below files from [Internet Archive](https://archive.org/download/WoW_3.3.5-12340)
     - 3.3.5-12340_Common.zip
-    - 3.3.5-12340_enUS.zip
+    - (Recommended)3.3.5-12340_enUS.zip
     - (Optional) 3.3.5-12340_zhCN.zip
+    - (Optional, Recommended) 3.3.5-12340_zhTW.zip
 - Download a pure WotLK 3.3.5a client from [DKPMINUS Website](https://www.dkpminus.com/blog/wow-wotlk-3-3-5a-download-wrath-of-the-lich-king-client/) using a BT downloader.
 
 
-### LLA Patch `Wow.exe`
+### LAA Patch `Wow.exe`
 ```bash
 # Patch on macOS or Linux
 cd $CLIENT_DIR
@@ -36,7 +37,7 @@ with open("Wow.exe", "r+b") as f:
 - Launch the game with `Wow.exe --set-lang zhCN` to select the Chinese locale
 - This only localizes the client itself. Server-side texts (quests/items/NPC dialogue/system strings) are translated separately — see `(Optional) Chinese (zhCN) server translations` in `docs/server.md`. zhCN and enUS clients coexist without affecting each other
 
-### Project Reforged HD Patches
+### (Not verified)Project Reforged HD Patches
 A modular suite that brings HD models, textures and rendering improvements to the 3.3.5a (build 12340) client. Compatible with any standard 3.3.5 server. Install only what you need.
 
 1. Dependency (required): [St0ny's AIO WoW EXE Patcher](https://github.com/Raz0r1337/St0nys-AIO-WoW-EXE-Patcher)
@@ -65,6 +66,8 @@ A modular suite that brings HD models, textures and rendering improvements to th
 
 Put all addons into folder `$CLIENT_DIR/Interface/AddOns`
 
+### Fonts
+
 
 ## Realm setting
 Update the realm address in file `$CLIENT_DIR/Data/enUS/realmlist.wtf` to the server remote ip or domain name.
@@ -86,9 +89,9 @@ sudo locale-gen zh_CN.UTF-8
 
 Add `LC_ALL=zh_CN.UTF-8` and `LANG=zh_CN.UTF-8` into System Environment Variables for Wine
 
-
 ### Windows
 Native Support
+
 
 ### Mac
 Parallels Desktop, CrossOver(bad performance)

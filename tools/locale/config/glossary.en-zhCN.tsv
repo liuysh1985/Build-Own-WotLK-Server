@@ -1,0 +1,67 @@
+# 英文 -> 简体中文 术语表（暴雪 3.3.5 官方译名）
+# 格式：英文<TAB>中文；# 开头为注释。用于 LLM 提示词，不会改动已有译文。
+Alliance	联盟
+Horde	部落
+Stormwind	暴风城
+Orgrimmar	奥格瑞玛
+Ironforge	铁炉堡
+Darnassus	达纳苏斯
+Thunder Bluff	雷霆崖
+Undercity	幽暗城
+Exodar	埃索达
+Silvermoon	银月城
+Shattrath	沙塔斯
+Dalaran	达拉然
+Northrend	诺森德
+Kalimdor	卡利姆多
+Eastern Kingdoms	东部王国
+Outland	外域
+Azeroth	艾泽拉斯
+Lich King	巫妖王
+Arthas	阿尔萨斯
+Illidan	伊利丹
+Thrall	萨尔
+Jaina	吉安娜
+Sylvanas	希尔瓦娜斯
+Varian	瓦里安
+Death Knight	死亡骑士
+Paladin	圣骑士
+Warrior	战士
+Rogue	潜行者
+Priest	牧师
+Hunter	猎人
+Mage	法师
+Warlock	术士
+Shaman	萨满祭司
+Druid	德鲁伊
+Dungeon	地下城
+Raid	团队副本
+Quest	任务
+Item	物品
+Spell	法术
+Talent	天赋
+Profession	专业技能
+Blacksmithing	锻造
+Alchemy	炼金术
+Herbalism	草药学
+Mining	采矿
+Skinning	剥皮
+Tailoring	裁缝
+Leatherworking	制皮
+Engineering	工程学
+Enchanting	附魔
+Jewelcrafting	珠宝加工
+Inscription	铭文
+Cooking	烹饪
+Fishing	钓鱼
+First Aid	急救
+Honor	荣誉
+Arena	竞技场
+Battleground	战场
+Guild	公会
+Auction House	拍卖行
+Inn	旅店
+Flight Master	飞行管理员
+Stable Master	兽栏管理员
+Bank	银行
+Mailbox	邮箱

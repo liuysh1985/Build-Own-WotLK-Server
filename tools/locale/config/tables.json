@@ -1,0 +1,271 @@
+{
+  "_comment": "表映射配置：base=英文主表, name=locale 表, base_pk/locale_pk=连接键, columns=目标列->源列。所有列名已按 azerothcore-wotlk 源码核对。",
+  "tables": [
+    {
+      "name": "creature_template_locale",
+      "base": "creature_template",
+      "base_pk": ["entry"],
+      "locale_pk": ["entry"],
+      "locale_column": "locale",
+      "columns": {
+        "Name": "name",
+        "Title": "subname"
+      },
+      "kind": "name",
+      "max_len": 100
+    },
+    {
+      "name": "gameobject_template_locale",
+      "base": "gameobject_template",
+      "base_pk": ["entry"],
+      "locale_pk": ["entry"],
+      "locale_column": "locale",
+      "columns": {
+        "name": "name",
+        "castBarCaption": "castBarCaption"
+      },
+      "kind": "name",
+      "max_len": 100
+    },
+    {
+      "name": "item_template_locale",
+      "base": "item_template",
+      "base_pk": ["entry"],
+      "locale_pk": ["ID"],
+      "locale_column": "locale",
+      "columns": {
+        "Name": "name",
+        "Description": "description"
+      },
+      "column_kinds": {
+        "Description": "short"
+      },
+      "kind": "name",
+      "max_len": 255
+    },
+    {
+      "name": "item_set_names_locale",
+      "base": "item_set_names",
+      "base_pk": ["entry"],
+      "locale_pk": ["ID"],
+      "locale_column": "locale",
+      "columns": {
+        "Name": "name"
+      },
+      "kind": "name",
+      "max_len": 255
+    },
+    {
+      "name": "broadcast_text_locale",
+      "base": "broadcast_text",
+      "base_pk": ["ID"],
+      "locale_pk": ["ID"],
+      "locale_column": "locale",
+      "columns": {
+        "MaleText": "MaleText",
+        "FemaleText": "FemaleText"
+      },
+      "kind": "prose"
+    },
+    {
+      "name": "npc_text_locale",
+      "base": "npc_text",
+      "base_pk": ["ID"],
+      "locale_pk": ["ID"],
+      "locale_column": "Locale",
+      "columns": {
+        "Text0_0": "text0_0",
+        "Text0_1": "text0_1",
+        "Text1_0": "text1_0",
+        "Text1_1": "text1_1",
+        "Text2_0": "text2_0",
+        "Text2_1": "text2_1",
+        "Text3_0": "text3_0",
+        "Text3_1": "text3_1",
+        "Text4_0": "text4_0",
+        "Text4_1": "text4_1",
+        "Text5_0": "text5_0",
+        "Text5_1": "text5_1",
+        "Text6_0": "text6_0",
+        "Text6_1": "text6_1",
+        "Text7_0": "text7_0",
+        "Text7_1": "text7_1"
+      },
+      "kind": "prose",
+      "reachable": "COALESCE(b.`BroadcastTextID0`,0)=0 AND COALESCE(b.`BroadcastTextID1`,0)=0 AND COALESCE(b.`BroadcastTextID2`,0)=0 AND COALESCE(b.`BroadcastTextID3`,0)=0 AND COALESCE(b.`BroadcastTextID4`,0)=0 AND COALESCE(b.`BroadcastTextID5`,0)=0 AND COALESCE(b.`BroadcastTextID6`,0)=0 AND COALESCE(b.`BroadcastTextID7`,0)=0"
+    },
+    {
+      "name": "page_text_locale",
+      "base": "page_text",
+      "base_pk": ["ID"],
+      "locale_pk": ["ID"],
+      "locale_column": "locale",
+      "columns": {
+        "Text": "Text"
+      },
+      "kind": "prose"
+    },
+    {
+      "name": "points_of_interest_locale",
+      "base": "points_of_interest",
+      "base_pk": ["ID"],
+      "locale_pk": ["ID"],
+      "locale_column": "locale",
+      "columns": {
+        "Name": "Name"
+      },
+      "kind": "name"
+    },
+    {
+      "name": "gossip_menu_option_locale",
+      "base": "gossip_menu_option",
+      "base_pk": ["MenuID", "OptionID"],
+      "locale_pk": ["MenuID", "OptionID"],
+      "locale_column": "Locale",
+      "columns": {
+        "OptionText": "OptionText",
+        "BoxText": "BoxText"
+      },
+      "kind": "short",
+      "reachable": "COALESCE(b.`OptionBroadcastTextID`,0)=0 AND COALESCE(b.`BoxBroadcastTextID`,0)=0"
+    },
+    {
+      "name": "creature_text_locale",
+      "base": "creature_text",
+      "base_pk": ["CreatureID", "GroupID", "ID"],
+      "locale_pk": ["CreatureID", "GroupID", "ID"],
+      "locale_column": "Locale",
+      "columns": {
+        "Text": "Text"
+      },
+      "kind": "short",
+      "reachable": "COALESCE(b.`BroadcastTextId`,0)=0"
+    },
+    {
+      "name": "achievement_reward_locale",
+      "base": "achievement_reward",
+      "base_pk": ["ID"],
+      "locale_pk": ["ID"],
+      "locale_column": "Locale",
+      "columns": {
+        "Subject": "Subject",
+        "Text": "Body"
+      },
+      "column_kinds": {
+        "Subject": "name",
+        "Text": "prose"
+      },
+      "kind": "prose",
+      "max_len": 255
+    },
+    {
+      "name": "quest_offer_reward_locale",
+      "base": "quest_offer_reward",
+      "base_pk": ["ID"],
+      "locale_pk": ["ID"],
+      "locale_column": "locale",
+      "columns": {
+        "RewardText": "RewardText"
+      },
+      "kind": "prose"
+    },
+    {
+      "name": "quest_request_items_locale",
+      "base": "quest_request_items",
+      "base_pk": ["ID"],
+      "locale_pk": ["ID"],
+      "locale_column": "locale",
+      "columns": {
+        "CompletionText": "CompletionText"
+      },
+      "kind": "prose"
+    },
+    {
+      "name": "quest_greeting_locale",
+      "base": "quest_greeting",
+      "base_pk": ["ID", "type"],
+      "locale_pk": ["ID", "type"],
+      "locale_column": "locale",
+      "columns": {
+        "Greeting": "Greeting"
+      },
+      "kind": "prose"
+    },
+    {
+      "name": "trainer_locale",
+      "base": "trainer",
+      "base_pk": ["Id"],
+      "locale_pk": ["Id"],
+      "locale_column": "locale",
+      "columns": {
+        "Greeting_lang": "Greeting"
+      },
+      "kind": "prose"
+    },
+    {
+      "name": "quest_template_locale",
+      "base": "quest_template",
+      "base_pk": ["ID"],
+      "locale_pk": ["ID"],
+      "locale_column": "locale",
+      "columns": {
+        "Title": "LogTitle",
+        "Details": "QuestDescription",
+        "Objectives": "LogDescription",
+        "EndText": "AreaDescription",
+        "CompletedText": "QuestCompletionLog",
+        "ObjectiveText1": "ObjectiveText1",
+        "ObjectiveText2": "ObjectiveText2",
+        "ObjectiveText3": "ObjectiveText3",
+        "ObjectiveText4": "ObjectiveText4"
+      },
+      "column_kinds": {
+        "Title": "name",
+        "Details": "prose",
+        "Objectives": "prose",
+        "EndText": "prose",
+        "CompletedText": "prose",
+        "ObjectiveText1": "short",
+        "ObjectiveText2": "short",
+        "ObjectiveText3": "short",
+        "ObjectiveText4": "short"
+      },
+      "kind": "prose"
+    },
+    {
+      "name": "acore_string_locale",
+      "base": "acore_string",
+      "base_pk": ["entry"],
+      "locale_pk": ["entry"],
+      "locale_column": "locale",
+      "columns": {
+        "content": "content_default"
+      },
+      "kind": "short"
+    },
+    {
+      "name": "module_string_locale",
+      "base": "module_string",
+      "base_pk": ["module", "id"],
+      "locale_pk": ["module", "id"],
+      "locale_column": "locale",
+      "columns": {
+        "string": "string"
+      },
+      "kind": "prose"
+    },
+    {
+      "name": "pet_name_generation_locale",
+      "base": "pet_name_generation",
+      "base_pk": ["id"],
+      "locale_pk": ["ID"],
+      "locale_column": "Locale",
+      "columns": {
+        "Word": "word"
+      },
+      "kind": "name",
+      "enabled": false,
+      "_comment": "随机音节，默认不翻译"
+    }
+  ]
+}

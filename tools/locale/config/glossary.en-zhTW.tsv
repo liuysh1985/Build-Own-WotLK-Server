@@ -1,0 +1,108 @@
+# 英文 -> 繁體中文（台灣）術語表
+# 暴雪《魔獸世界：巫妖王之怒》台灣官方譯名。
+# 格式：英文<TAB>繁中；# 開頭為註解。
+# 供外部機翻端點的提示詞使用；OpenCC 流程不讀這個檔。
+#
+# 只放「英文 -> 台灣譯名」；簡繁轉換與兩岸用詞差異見 terms.zhCN-zhTW.tsv。
+Alliance	聯盟
+Horde	部落
+Stormwind	暴風城
+Orgrimmar	奧格瑪
+Ironforge	鐵爐堡
+Darnassus	達納蘇斯
+Thunder Bluff	雷霆崖
+Undercity	幽暗城
+Exodar	艾克索達
+Silvermoon	銀月城
+Shattrath	撒塔斯
+Dalaran	達拉然
+Northrend	北裂境
+Kalimdor	卡林多
+Eastern Kingdoms	東部王國
+Outland	外域
+Azeroth	艾澤拉斯
+Lich King	巫妖王
+Arthas	阿薩斯
+Illidan	伊利丹
+Thrall	索爾
+Jaina	珍娜
+Sylvanas	希瓦娜斯
+Varian	瓦里安
+Death Knight	死亡騎士
+Paladin	聖騎士
+Warrior	戰士
+Rogue	盜賊
+Priest	牧師
+Hunter	獵人
+Mage	法師
+Warlock	術士
+Shaman	薩滿
+Druid	德魯伊
+Human	人類
+Dwarf	矮人
+Night Elf	夜精靈
+Gnome	地精
+Draenei	德萊尼
+Worgen	狼人
+Orc	獸人
+Undead	不死族
+Tauren	牛頭人
+Troll	食人妖
+Blood Elf	血精靈
+Goblin	哥布林
+Dungeon	地城
+Raid	團隊副本
+Heroic	英雄
+Quest	任務
+Item	物品
+Spell	法術
+Talent	天賦
+Profession	專業技能
+Blacksmithing	鍛造
+Alchemy	鍊金術
+Herbalism	草藥學
+Mining	採礦
+Skinning	剝皮
+Tailoring	裁縫
+Leatherworking	製皮
+Engineering	工程學
+Enchanting	附魔
+Jewelcrafting	珠寶設計
+Inscription	銘文學
+Cooking	烹飪
+Fishing	釣魚
+First Aid	急救
+Honor	榮譽
+Arena	競技場
+Battleground	戰場
+Guild	公會
+Auction House	拍賣場
+Inn	旅店
+Flight Master	飛行管理員
+Stable Master	獸欄管理員
+Bank	銀行
+Mailbox	信箱
+Strength	力量
+Agility	敏捷
+Stamina	耐力
+Intellect	智力
+Spirit	精神
+Critical Strike	致命一擊
+Haste	加速
+Hit Rating	命中等級
+Spell Power	法術能量
+Attack Power	攻擊強度
+Resilience	韌性
+Armor Penetration	護甲穿透
+Mana	法力
+Rage	怒氣
+Energy	能量
+Runic Power	符能
+Damage	傷害
+Healing	治療
+Tank	坦克
+Healer	治療者
+Melee	近戰
+Ranged	遠程
+Boss	首領
+Loot	戰利品

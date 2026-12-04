@@ -1,13 +1,13 @@
 # Build-Own-WotLK-Server
-Hands-on experience of building WotLK server with several modules on any x86 PC
+Hands-on experience of building a WotLK server with several modules on any x86 PC
 
-## Handware and OS
+## Hardware and OS
 |Type|Description|
 |-|-|
-|CPU|AMD Strix Halo 395+|
+|CPU|AMD Ryzen AI Max+ 395 (Strix Halo)|
 |Memory|128G|
-|GPU|Raedon 8060s|
-|Disk|NVME SSD 2TB|
+|GPU|Radeon 8060S|
+|Disk|NVMe SSD 2TB|
 |NIC|Realtek 2.5GE|
 |OS|Ubuntu 26.04 or any container environment|
 
@@ -16,4 +16,5 @@ Hands-on experience of building WotLK server with several modules on any x86 PC
 - [Build from source](docs/server.md)
 - [Configure server](docs/configuration.md)
 - [Install client](docs/client.md)
+- [Localize server text (zhCN/zhTW)](tools/locale/README.md)
 
