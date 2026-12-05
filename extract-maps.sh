@@ -56,12 +56,19 @@ Notes:
   - mmaps_generator's config yaml is not shipped in the tools image; the
     script stages the clone's copy into the output dir for the run and
     removes it afterwards.
-  - The extractors overwrite maps/dbc/vmaps/mmaps in place but skip existing
-    Cameras files, so stale data can linger. The script reports what it finds
-    in the output dir before running; --fresh wipes the five subdirs first
-    (keeping data-version, which stops ac-client-data-init from re-downloading
-    the auto-download zip on next startup — deleting that marker is what makes
-    a full-directory wipe re-mix the data).
+  - The extractors overwrite maps/vmaps/mmaps in place but skip files that
+    already exist in dbc/ and Cameras/, so stale data can linger. The script
+    reports what it finds in the output dir before running; --fresh wipes the
+    five subdirs first (keeping data-version, which stops ac-client-data-init
+    from re-downloading the auto-download zip on next startup — deleting that
+    marker is what makes a full-directory wipe re-mix the data).
+  - With multiple locales in the client dir (e.g. enUS + zhTW + zhCN),
+    map_extractor uses the first detected one (order: enGB, enUS, ..., zhCN,
+    zhTW — printed as "Primary loc") for maps/, the base dbc/ and Cameras/;
+    the other locales' DBCs go to dbc/<locale>/ subdirs, which the worldserver
+    loads as per-locale string overlays at boot. Geometry comes from the shared
+    common/patch MPQs, so one extraction serves all locales' clients as long
+    as they are the same build.
   - worldserver loads map data at boot — restart it after extracting.
 EOF
 }
@@ -293,6 +300,9 @@ MEM_LIMIT="${DOCKER_TOOLS_MEM_LIMIT:-4g}"
 
 echo ""
 echo "Client data : ${CLIENT_DIR}   (locales: ${DETECTED_LOCALES})"
+if [ "$(echo ${DETECTED_LOCALES} | wc -w)" -gt 1 ]; then
+    echo "Primary loc : $(echo ${DETECTED_LOCALES} | awk '{print $1}') (base dbc/ + maps/ + Cameras; other locales -> dbc/<locale>/ overlays)"
+fi
 echo "Output dir  : ${RUNTIME_DIR}/data"
 echo "Existing    : ${EXISTING_DATA:-<none>}   (data-version marker: ${DATA_VERSION_MARKER})"
 if [ "${FRESH}" -eq 1 ]; then
@@ -305,9 +315,9 @@ echo "Memory cap  : ${MEM_LIMIT} (override mem_limit)"
 if [ -n "${EXISTING_DATA}" ] && [ "${FRESH}" -eq 0 ]; then
     echo ""
     echo "warning: the output dir already holds data: ${EXISTING_DATA}"
-    echo "  maps/dbc/vmaps/mmaps are overwritten in place, but files not covered"
-    echo "  by this run can linger (existing Cameras files are skipped). Use"
-    echo "  --fresh for a clean replacement."
+    echo "  maps/vmaps/mmaps are overwritten in place, but existing dbc/ and"
+    echo "  Cameras/ files are skipped, so stale ones can linger. Use --fresh"
+    echo "  for a clean replacement."
 fi
 
 if [ "${DRY_RUN}" -eq 1 ]; then
