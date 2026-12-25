@@ -149,7 +149,7 @@
 - [x] 外部 OpenAI 兼容端点（2026-12-04）：Strix Halo PC 上的 `http://192.168.34.66:58080/v1/chat/completions`
       （model=`Qwen4-35B-A3B`），写进 `~/.config/wotlk/locale_db.env`；
       端点与 DB 同机，python 直连被本机过滤拦截，加 `LOCALE_LLM_PROXY=127.0.0.1:7897` 走同一代理
-- [x] **不要**用本机 `localhost:8090` / `ac-llm`（playerbot 专用，工具会拒绝）
+- [x] **不要**默认占用本机 LLM 端口——端点必须显式传入（`--llm-url` / `LOCALE_LLM_URL`），本机或远程均可
 - [x] 不配置端点也能跑：`build` 只做 OpenCC，剩余进 `out/pending.csv`
 - [x] 确认 `config/glossary.en-zhCN.tsv`（简中）与 `config/glossary.en-zhTW.tsv`（繁中）覆盖常见地名/阵营/职业
 - [x] 确认 `config/terms.zhCN-zhTW.tsv` 覆盖常见两岸用词差异

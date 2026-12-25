@@ -1,7 +1,7 @@
 """OpenAI 兼容接口的批量翻译。
 
-端点必须由调用方显式提供（外部云 API / 网关 / 另一台机器）。
-本机的 playerbot 模型（localhost:8090、ac-llm）由 locale_tool 拒绝使用。
+端点必须由调用方显式提供（--llm-url / LOCALE_LLM_URL），本机的或远程的都行；
+模型服务本身由别处启动维护，本工具只连接使用。
 """
 
 from __future__ import annotations

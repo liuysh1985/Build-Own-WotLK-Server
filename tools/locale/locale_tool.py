@@ -596,7 +596,9 @@ LLM_ENV_KEYS = ("LOCALE_LLM_URL", "LOCALE_LLM_MODEL", "LOCALE_LLM_API_KEY")
 
 
 def resolve_llm_settings(args):
-    """机翻端点只从外部配置读取，绝不默认指向本机的 playerbot 模型。"""
+    """机翻端点必须由用户显式指定（--llm-url / LOCALE_LLM_URL 等），没有默认值。
+    可以是本机或局域网上的任意 OpenAI 兼容服务——模型怎么起、起在哪由外部负责
+    （本仓库不含 LLM 启动脚本），工具只负责连上去翻译。"""
     file_vals = dbmod._read_env_file(
         getattr(args, "env_file", None) or dbmod.DEFAULT_READ_ENV
     )
@@ -618,19 +620,6 @@ def resolve_llm_settings(args):
     # 允许 LOCALE_LLM_PROXY=host:port 走 HTTP CONNECT 隧道（未配置则直连）
     proxy = os.environ.get("LOCALE_LLM_PROXY") or file_vals.get("LOCALE_LLM_PROXY", "")
     return url, model, api_key, proxy
-
-
-def assert_llm_endpoint_allowed(url):
-    """本机的 8090 / ac-llm 是 playerbot 的 LLM，禁止被机翻占用。"""
-    lowered = (url or "").lower()
-    blocked = ("ac-llm", "localhost:8090", "127.0.0.1:8090", "[::1]:8090")
-    for marker in blocked:
-        if marker in lowered:
-            sys.exit(
-                "拒绝使用 %s：该端点是 playerbot 专用模型。\n"
-                "机翻请配置外部 OpenAI 兼容端点（LOCALE_LLM_URL），不要占用本地 LLM。"
-                % url
-            )
 
 
 def cmd_build(args):
@@ -660,11 +649,10 @@ def cmd_build(args):
     elif not llm_url:
         no_llm = True
         print(
-            "机翻：未配置外部端点，本次只做 OpenCC；剩余条目写入 pending.csv。\n"
+            "机翻：未配置端点，本次只做 OpenCC；剩余条目写入 pending.csv。\n"
             "      需要机翻时设置 LOCALE_LLM_URL / LOCALE_LLM_MODEL（见 config/llm.env.example）。"
         )
     else:
-        assert_llm_endpoint_allowed(llm_url)
         print("机翻：%s（model=%s%s）" % (
             llm_url, llm_model,
             "，proxy=" + llm_proxy if llm_proxy else "",
@@ -1001,11 +989,12 @@ def build_parser():
     p.add_argument("--limit", type=int, default=0, help="每张表最多处理多少行（0=不限）")
     p.add_argument("--no-llm", action="store_true")
     p.add_argument("--dry-run", action="store_true")
-    # 机翻只允许用外部 OpenAI 兼容端点；本机 8090 / ac-llm 是 playerbot 专用，不要占用
+    # 机翻端点显式指定（本 CLI 参数或 LOCALE_LLM_* 配置），可以是本机的
+    # OpenAI 兼容服务；模型由别处启动，本仓库不管 LLM 的起停。
     p.add_argument(
         "--llm-url",
         default=None,
-        help="外部翻译端点（OpenAI 兼容）。不配置则只跑 OpenCC，剩余写入 pending.csv",
+        help="翻译端点 URL（OpenAI 兼容，如 http://localhost:8090/v1/chat/completions）。不配置则只跑 OpenCC，剩余写入 pending.csv",
     )
     p.add_argument("--llm-model", default=None)
     p.add_argument("--llm-api-key", default=None)

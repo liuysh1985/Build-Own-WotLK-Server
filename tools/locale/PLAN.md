@@ -158,7 +158,7 @@ LOCALE_DB_CONNECT_TIMEOUT=10
 - **`INSERT IGNORE` 是一次性的**：不可用于增量补全。
 - **列名语义错位**：`quest_template_locale` 的 `Details`/`Objectives`/`EndText` 与直觉不同，必须按源码映射。
 - **BroadcastTextID 优先级**：设置了有效 BroadcastTextID 的 `npc_text` / `creature_text` / `gossip_menu_option` 行，翻译 locale 表**不生效**。
-- **机翻端点只允许外部 API**：本机 `localhost:8090` 与 compose 服务 `ac-llm` 是 playerbot 专用模型，工具会拒绝使用（不抢显存）。
+- **机翻端点显式配置**：`--llm-url` / `LOCALE_LLM_URL`（本机或远程 OpenAI 兼容服务均可），没有默认值；模型服务由别处启动，本仓库不含 LLM 启动脚本。
 - 不配置 `LOCALE_LLM_URL` 时 `build` 只做 OpenCC，剩余写入 `out/pending.csv`，可后续补跑。
 - **外部 API 吞吐/费用**：6 万实体 + 长文本按调用量估算；建议名字类先跑，长任务文本分批过夜。
 

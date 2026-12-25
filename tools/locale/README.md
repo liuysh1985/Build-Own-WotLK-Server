@@ -19,11 +19,11 @@
 |---|---|---|
 | L1 | 库里已有非空译文 / 官方 base SQL / `AC_db_chinese` | 已存在的一律跳过，永不覆盖 |
 | L2 | zhCN → zhTW，OpenCC `s2twp` + `config/terms.zhCN-zhTW.tsv` | 主力，术语沿用官方简体译名 |
-| L3 | EN → 中文，**外部** OpenAI 兼容 API | 可选，只补 L2 之后仍缺的行 |
+| L3 | EN → 中文，OpenAI 兼容 API | 可选，只补 L2 之后仍缺的行 |
 
-> 机翻端点只允许外部 API。本机 `localhost:8090` 和 compose 里的 `ac-llm` 是
-> **playerbot 专用模型**，工具会直接拒绝（`assert_llm_endpoint_allowed`），
-> 避免和 bot 抢显存。不配置 `LOCALE_LLM_URL` 时，`build` 只做 OpenCC，
+> 机翻端点必须显式指定（`--llm-url` 或 `LOCALE_LLM_URL`，本机或远程均可）；
+> 模型服务由别处启动维护，本仓库不含 LLM 启动脚本。
+> 不配置 `LOCALE_LLM_URL` 时，`build` 只做 OpenCC，
 > 剩下的写进 `out/pending.csv`。
 
 ## 依赖
