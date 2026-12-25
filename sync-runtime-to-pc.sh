@@ -6,12 +6,20 @@
 # What moves:
 #   DB    Cold copy of the whole MySQL data dir (<base>/runtime/db, the
 #         ac-database /var/lib/mysql bind mount). No mysqldump: BOTH sides'
-#         world/auth/db are stopped cleanly first, the dir is rsynced as a
-#         mirror (--delete), and runtime/db.password travels with it — the
-#         root password lives INSIDE the datadir (mysql.user), so the local
-#         one wins on the remote. The remote's datadir path is resolved with
-#         '<remote cli> inspect ac-database', so a remote launched with a
-#         different --base-dir still lands in the right place.
+#         world/auth/db are stopped cleanly first; the dir is copied into
+#         runtime/db.new and swapped in with two renames (crash-safe, and it
+#         works even when the incumbent dir is root/999-owned), then chowned
+#         to what the remote engine expects — rootful docker needs 999:999
+#         (the mysql uid), rootless podman needs the login user; --db-owner
+#         pins it, default auto: incumbent dir's uid:gid, else login user on
+#         rootless podman, else 999:999. runtime/db.password travels with
+#         it — the root password lives INSIDE the datadir (mysql.user), so
+#         the local one wins on the remote. The remote's datadir path is
+#         resolved with '<remote cli> inspect ac-database', so a remote
+#         launched with a different --base-dir still lands in the right
+#         place. Where root is unavoidable it is asked interactively, at
+#         most twice: locally to READ a 999-owned source datadir, remotely
+#         for the final chown when the ssh user can't chown.
 #   DATA  rsync of <base>/runtime/data (maps/dbc/Cameras/vmaps/mmaps...).
 #
 # What does NOT move: conf/ (the repo owns it — apply on the remote with
@@ -47,6 +55,7 @@ Options:
   --base-dir <dir>        Local base dir                        (default: \$WOTLK_BASE_DIR or ~/WotLK)
   --remote-base-dir <dir> Base dir on the target                (default: ~/WotLK; plain path, no spaces)
   --engine <name>         Local CLI: docker | podman | auto     (default: auto; remote CLI auto-detected)
+  --db-owner <spec>       Remote datadir owner after the copy   (default: auto — the incumbent dir's uid:gid; fresh target: login user on rootless podman, else 999:999. 'user' forces the login user; sudo may be prompted on the remote)
   --skip-db               Only rsync runtime/data, no datadir copy
   --skip-data             Only copy the MySQL data dir, no rsync of runtime/data
   --no-delete             rsync runtime/data additively (never remove files the local copy lacks)
@@ -66,6 +75,7 @@ SSH_ID="${WOTLK_SSH_IDENTITY:-}"
 BASE_DIR="${WOTLK_BASE_DIR:-$HOME/WotLK}"
 REMOTE_BASE="~/WotLK"
 ENGINE_REQUEST="auto"
+DB_OWNER="auto"
 SKIP_DB=0
 SKIP_DATA=0
 RSYNC_DELETE="--delete"
@@ -80,6 +90,7 @@ while [ $# -gt 0 ]; do
         --base-dir)         BASE_DIR="$2"; shift 2 ;;
         --remote-base-dir)  REMOTE_BASE="$2"; shift 2 ;;
         --engine)           ENGINE_REQUEST="$2"; shift 2 ;;
+        --db-owner)         DB_OWNER="$2"; shift 2 ;;
         --skip-db)          SKIP_DB=1; shift ;;
         --skip-data)        SKIP_DATA=1; shift ;;
         --no-delete)        RSYNC_DELETE=""; shift ;;
@@ -101,6 +112,12 @@ SSH_TARGET="${SSH_USER:+${SSH_USER}@}${TARGET_IP}"
 SSH_ID_OPT=""
 if [ -n "${SSH_ID}" ]; then
     [ "${DRY_RUN}" -eq 1 ] || [ -f "${SSH_ID}" ] || { echo "Identity file not found: ${SSH_ID}" >&2; exit 1; }
+    # absolute path: local rsync may run under sudo (root's HOME differs).
+    case "${SSH_ID}" in
+        /*)  : ;;
+        '~'*) SSH_ID="${HOME}${SSH_ID#\~}" ;;
+        *)    SSH_ID="$(cd "$(dirname "${SSH_ID}")" && pwd)/$(basename "${SSH_ID}")" ;;
+    esac
     SSH_ID_OPT="-i ${SSH_ID} -o IdentitiesOnly=yes"
 fi
 if [ "${SKIP_DB}" -eq 1 ] && [ "${SKIP_DATA}" -eq 1 ]; then
@@ -134,7 +151,10 @@ if [ "${DRY_RUN}" -eq 1 ]; then
         echo "     stop remote ac-database too"
         echo "  2. DB  : rsync -rlpt --delete ${RUNTIME_DIR}/db/"
         echo "         -> ${TARGET_IP}:<remote /var/lib/mysql dir, from '<remote cli> inspect ac-database',"
-        echo "            falling back to ${REMOTE_BASE}/runtime/db>"
+        echo "            falling back to ${REMOTE_BASE}/runtime/db>.new        (staged copy)"
+        echo "     mv db db.old; mv db.new db                                   (rename swap; db.old kept)"
+        echo "     chown -R <owner> db   (--db-owner=${DB_OWNER}: auto = incumbent uid:gid; fresh: login"
+        echo "       user on rootless podman, else 999:999 — plain chown, sudo -n, then one prompted sudo)"
         echo "     + copy db.password -> ${REMOTE_BASE}/runtime/db.password"
         echo "       (the root password lives inside the datadir; the local one now wins on the remote)"
         echo "  3. remote: start ac-database (wait for MySQL), then whichever world/auth ran before —"
@@ -145,6 +165,10 @@ if [ "${DRY_RUN}" -eq 1 ]; then
         echo "  4. DATA: rsync -avz ${RSYNC_DELETE} -e 'ssh -p ${SSH_PORT}' ${RUNTIME_DIR}/data/ ${TARGET_IP}:${REMOTE_BASE}/runtime/data/"
     fi
     echo ""
+    if [ "${SKIP_DB}" -eq 0 ] && [ -f "${RUNTIME_DIR}/db/ibdata1" ] && [ ! -r "${RUNTIME_DIR}/db/ibdata1" ]; then
+        echo "NOTE: local datadir is not readable as $(id -un) (999-owned?) — the rsync will run via sudo"
+        echo "(one password prompt; ssh agent/keys stay usable via explicit env forwarding)."
+    fi
     echo "The LOCAL stack is left STOPPED after a successful run — bring it back with 'bash start-server.sh'."
     echo "Not moved: conf/ (repo wins — run start-server.sh --refresh-conf on the remote), logs/."
     exit 0
@@ -175,6 +199,33 @@ if [ "${SKIP_DB}" -eq 0 ]; then
     fi
 fi
 
+# --- local read access: datadirs written by containers are often owned by the
+#     image's mysql uid (999) and unreadable to a plain user. Elevate with
+#     sudo ONCE upfront when needed, and keep ssh auth alive inside it
+#     (agent socket, PATH, and an absolute known_hosts since root's HOME
+#     differs). Never needed when the files are already readable.
+NEED_SUDO=0
+if [ "${SKIP_DB}" -eq 0 ] && [ ! -r "${RUNTIME_DIR}/db/ibdata1" ]; then NEED_SUDO=1; fi
+if [ "${SKIP_DATA}" -eq 0 ] && [ -d "${RUNTIME_DIR}/data" ] && [ ! -r "${RUNTIME_DIR}/data" ]; then NEED_SUDO=1; fi
+if [ "${NEED_SUDO}" -eq 1 ]; then
+    command -v sudo >/dev/null 2>&1 || {
+        echo "Local source files are not readable as $(id -un) and sudo is not installed." >&2
+        echo "Fix ownership instead, e.g.: sudo chown -R $(id -u):$(id -g) ${RUNTIME_DIR}/db" >&2
+        exit 1
+    }
+    echo "==> local source files need root to read — asking for sudo once"
+    sudo -v || { echo "sudo failed." >&2; exit 1; }
+fi
+
+run_rsync() {
+    if [ "${NEED_SUDO}" -eq 1 ]; then
+        sudo env "SSH_AUTH_SOCK=${SSH_AUTH_SOCK}" "PATH=${PATH}" rsync \
+            -e "ssh -p ${SSH_PORT} ${SSH_ID_OPT} -o UserKnownHostsFile=${HOME}/.ssh/known_hosts" "$@"
+    else
+        rsync -e "ssh -p ${SSH_PORT} ${SSH_ID_OPT}" "$@"
+    fi
+}
+
 SSH_BASE="ssh -T -o ConnectTimeout=10 -p ${SSH_PORT} ${SSH_ID_OPT} ${SSH_TARGET}"
 
 # --- remote CLI
@@ -199,9 +250,9 @@ if [ "${SKIP_DB}" -eq 0 ]; then
     echo "remote MySQL data dir: ${TARGET_IP}:${REMOTE_DB_DIR}"
 fi
 
-# --- remote runtime dirs
-${SSH_BASE} "mkdir -p ${REMOTE_BASE}/runtime/data ${REMOTE_DB_DIR}" || {
-    echo "Could not create ${REMOTE_BASE}/runtime/data (and ${REMOTE_DB_DIR}) on ${TARGET_IP}" >&2
+# --- remote runtime dirs (the datadir itself is created as db.new by rsync)
+${SSH_BASE} "mkdir -p ${REMOTE_BASE}/runtime ${REMOTE_BASE}/runtime/data" || {
+    echo "Could not create ${REMOTE_BASE}/runtime on ${TARGET_IP}" >&2
     exit 1
 }
 
@@ -269,14 +320,56 @@ if [ "${SKIP_DB}" -eq 0 ]; then
     REMOTE_DB_PW_OLD="$(${SSH_BASE} "cat ${REMOTE_BASE}/runtime/db.password 2>/dev/null")" || REMOTE_DB_PW_OLD=""
     LOCAL_DB_PW="$(cat "${RUNTIME_DIR}/db.password")"
 
-    echo "==> copying MySQL data dir ${RUNTIME_DIR}/db/ -> ${TARGET_IP}:${REMOTE_DB_DIR}/"
-    rsync -rlptv --delete -e "ssh -p ${SSH_PORT} ${SSH_ID_OPT}" \
-        "${RUNTIME_DIR}/db/" "${SSH_TARGET}:${REMOTE_DB_DIR}/" \
-        || fail "Datadir rsync failed (permissions? the resolved dir may be root-owned). Do NOT start the remote MySQL on a partial copy — re-run to resume."
+    # owner the remote engine expects, resolved BEFORE the swap:
+    #   incumbent dir  -> its uid:gid (whatever the engine already accepted)
+    #   fresh + rootless podman -> the login user
+    #   fresh + rootful engine (docker, …) -> 999:999 (mysql uid)
+    case "${DB_OWNER}" in
+        user)
+            DB_OWNER_SPEC="$(${SSH_BASE} 'echo $(id -u):$(id -g)')" ;;
+        auto)
+            DB_OWNER_SPEC="$(${SSH_BASE} "stat -c %u:%g ${REMOTE_DB_DIR} 2>/dev/null")" || DB_OWNER_SPEC=""
+            if [ -z "${DB_OWNER_SPEC}" ]; then
+                if [ "${R}" = podman ] && \
+                   [ "$(${SSH_BASE} "podman info -f '{{.Host.Security.Rootless}}' 2>/dev/null")" = "true" ]; then
+                    DB_OWNER_SPEC="$(${SSH_BASE} 'echo $(id -u):$(id -g)')"
+                else
+                    DB_OWNER_SPEC="999:999"
+                fi
+            fi ;;
+        *)
+            DB_OWNER_SPEC="${DB_OWNER}" ;;
+    esac
+    echo "remote datadir owner after copy: ${DB_OWNER_SPEC}"
+
+    # staged copy + rename swap: works even when the incumbent dir is
+    # root/999-owned (renaming needs write on the PARENT only), and a partial
+    # copy never touches the live datadir.
+    DB_NEW="${REMOTE_DB_DIR}.new"
+    DB_OLD="${REMOTE_DB_DIR}.old"
+    DB_OLD_CREATED=0
+    ${SSH_BASE} "test -e ${REMOTE_DB_DIR}" && DB_OLD_CREATED=1
+    echo "==> copying MySQL data dir ${RUNTIME_DIR}/db/ -> ${TARGET_IP}:${DB_NEW}/"
+    run_rsync -rlptv --delete "${RUNTIME_DIR}/db/" "${SSH_TARGET}:${DB_NEW}/" \
+        || fail "Datadir rsync failed. Do NOT start the remote MySQL on a partial copy — re-run to resume (${DB_NEW} is kept)."
+
+    echo "==> swapping the new datadir into place"
+    if ! ${SSH_BASE} "if [ -e ${REMOTE_DB_DIR} ]; then if [ -e ${DB_OLD} ]; then echo 'refusing: ${DB_OLD} already exists — remove it on the target first' >&2; exit 42; fi; mv ${REMOTE_DB_DIR} ${DB_OLD}; fi && mv ${DB_NEW} ${REMOTE_DB_DIR}"; then
+        fail "Datadir swap failed (the renames need write on the parent of ${REMOTE_DB_DIR}; see the message above)."
+    fi
+
+    echo "==> chowning remote datadir to ${DB_OWNER_SPEC}"
+    if ! ${SSH_BASE} "chown -R ${DB_OWNER_SPEC} ${REMOTE_DB_DIR}" 2>/dev/null; then
+        if ! ${SSH_BASE} "sudo -n chown -R ${DB_OWNER_SPEC} ${REMOTE_DB_DIR}" 2>/dev/null; then
+            echo "    (plain chown failed — asking for sudo on the remote, one prompt)"
+            ssh -t -o ConnectTimeout=10 -p ${SSH_PORT} ${SSH_ID_OPT} "${SSH_TARGET}" \
+                "chown -R ${DB_OWNER_SPEC} ${REMOTE_DB_DIR}" \
+                || fail "Could not chown ${REMOTE_DB_DIR} to ${DB_OWNER_SPEC}. Data IS in place — fix manually on the target: sudo chown -R ${DB_OWNER_SPEC} ${REMOTE_DB_DIR}"
+        fi
+    fi
 
     echo "==> syncing db.password (the root password travels inside the datadir)"
-    rsync -rlpt -e "ssh -p ${SSH_PORT} ${SSH_ID_OPT}" \
-        "${RUNTIME_DIR}/db.password" "${SSH_TARGET}:${REMOTE_BASE}/runtime/db.password" \
+    run_rsync -rlpt "${RUNTIME_DIR}/db.password" "${SSH_TARGET}:${REMOTE_BASE}/runtime/db.password" \
         || fail "Could not copy db.password to ${TARGET_IP}:${REMOTE_BASE}/runtime/."
 
     if [ "${REMOTE_DB_PW_OLD}" = "${LOCAL_DB_PW}" ]; then
@@ -313,8 +406,7 @@ if [ "${SKIP_DATA}" -eq 0 ]; then
         fail "Local ${RUNTIME_DIR}/data not found (needed for the data rsync; use --skip-data to skip)."
     fi
     echo "==> rsyncing ${RUNTIME_DIR}/data/ -> ${TARGET_IP}:${REMOTE_BASE}/runtime/data/ ${RSYNC_DELETE}"
-    rsync -avz ${RSYNC_DELETE} -e "ssh -p ${SSH_PORT} ${SSH_ID_OPT}" \
-        "${RUNTIME_DIR}/data/" "${SSH_TARGET}:${REMOTE_BASE}/runtime/data/" \
+    run_rsync -avz ${RSYNC_DELETE} "${RUNTIME_DIR}/data/" "${SSH_TARGET}:${REMOTE_BASE}/runtime/data/" \
         || fail "Data rsync failed (re-run to resume)."
 fi
 
@@ -332,5 +424,8 @@ echo "Next on the remote (repo files the git way: push here, git pull there):"
 echo "  bash start-server.sh --refresh-conf"
 echo "Reminders:"
 echo "  - the root password moved with the datadir; the remote's runtime/db.password was overwritten."
+if [ "${DB_OLD_CREATED:-0}" -eq 1 ]; then
+    echo "  - previous remote datadir kept at ${REMOTE_DB_DIR}.old — delete it on the target once the new server checks out."
+fi
 echo "  - the LOCAL stack is left STOPPED — bring it back with 'bash start-server.sh'."
 echo "  - clients' realmlist must point at this host if its IP changed (docs/server.md 'Update realmlist')."

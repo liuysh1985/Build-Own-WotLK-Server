@@ -307,3 +307,16 @@ against the new password (the script does this automatically when the password
 is unchanged). It never sends conf templates (repo wins via `--refresh-conf`).
 If the host's IP changed, update `acore_auth.realmlist` (see "Update realmlist"
 above) and the clients' realmlist.
+
+Datadir **ownership** across mixed engines: a bind-mounted MySQL datadir must
+be owned by whatever the engine's mysql process runs as — rootful **docker**
+needs `999:999`, rootless **podman** the login user (the mysql image does NOT
+re-chown it for you). The runtime script handles both: the copy lands in a
+`db.new` staging dir and is swapped in with two renames (only the parent dir
+needs to be writable, so a root/999-owned incumbent never blocks it), then
+`chown -R`s the target — `--db-owner auto` (default) takes the incumbent dir's
+uid:gid, else the login user on rootless podman, else `999:999`; pin with
+`--db-owner 999:999` or `--db-owner user`. sudo is asked only where
+unavoidable — locally once to read a 999-owned source datadir, and on the
+remote for the chown if the ssh user can't do it (or run with `--user root` /
+NOPASSWD sudo).
