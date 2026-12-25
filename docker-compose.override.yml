@@ -7,15 +7,18 @@
 #
 # start-server.sh prints the launch command; in short:
 #   cd <base-dir>/azerothcore-wotlk
-#   docker compose up -d   # with COMPOSE_FILE / COMPOSE_PROJECT_NAME exported
+#   <engine> compose up -d   # docker or podman; COMPOSE_FILE / COMPOSE_PROJECT_NAME exported
 
 services:
   ac-database:
     volumes:
       # start-server.sh exports MYSQL_CNF as an absolute runtime path;
       # the relative default below resolves against this file's repo dir.
+      # (Bind mounts need no :Z here — on SELinux hosts the podman layer
+      # docker-compose.podman.yml disables container labeling instead.)
       - ${MYSQL_CNF:-./conf/mysql.cnf}:/etc/mysql/conf.d/custom.cnf:ro
-    # Host runs a local LLM (~100G); WoW server budget is ~20G total.
+    # Keep the whole WoW stack within the host's spare RAM (~20G budget on the
+    # Strix Halo box, which runs other big workloads).
     # Must exceed innodb_buffer_pool_size (4G in mysql.cnf) + MySQL overhead.
     mem_limit: ${DOCKER_DB_MEM_LIMIT:-6g}
 
@@ -39,7 +42,7 @@ services:
     mem_limit: ${DOCKER_CLIENTDATA_MEM_LIMIT:-256m}
 
   ac-tools:
-    # vmap/mmap extractors are RAM-hungry; run this profile while the LLM is unloaded.
+    # vmap/mmap extractors are RAM-hungry; run this profile while the host has free RAM headroom.
     mem_limit: ${DOCKER_TOOLS_MEM_LIMIT:-4g}
     volumes:
       # Extractors write maps/dbc/Cameras/vmaps/mmaps into their working dir

@@ -9,7 +9,7 @@ Hands-on experience of building a WotLK server with several modules on any x86 P
 |GPU|Radeon 8060S|
 |Disk|NVMe SSD 2TB|
 |NIC|Realtek 2.5GE|
-|OS|Ubuntu 26.04 or any container environment|
+|OS|Ubuntu 26.04 / Fedora / Arch — amd64, with docker or podman|
 
 
 ## Installation 

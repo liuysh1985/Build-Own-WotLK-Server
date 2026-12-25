@@ -6,8 +6,9 @@ usage() {
 Usage: ${0##*/} [OPTIONS]
 
 Bootstrap the WotLK runtime (dirs, conf files, DB password), then launch the
-stack with docker compose. --dry-run prints the environment and launch
-command instead of starting anything.
+stack with the selected container engine (docker compose or podman compose,
+auto-detected). --dry-run prints the environment and launch command instead
+of starting anything.
 
 Canonical layout (one base dir owns both pieces):
   <base-dir>/azerothcore-wotlk   clone of mod-playerbots/azerothcore-wotlk (Playerbot);
@@ -24,8 +25,8 @@ Options:
                                this repo's docker-compose.override.yml is still merged on top)
   --modules-dir <dir>        Host modules dir bind-mounted to ac-worldserver:/azerothcore/modules
                              (default: <azerothcore-dir>/modules; startup fails if it does not exist)
-  --with-llm                 Also start ac-llm (Qwen3.6-35B-A3B, llama.cpp) and enable
-                             mod-ollama-chat via docker-compose.llm.yml (off by default)
+  --engine <name>            Container engine: docker | podman | auto
+                             (default: auto; also \$WOTLK_CONTAINER_ENGINE)
   --refresh-conf             Overwrite runtime conf files with the repo's conf/ (repo wins)
   --dry-run                  Print the env block + launch command, start nothing
   -h, --help                 Show this help and exit
@@ -39,7 +40,7 @@ AZEROOTHCORE_DIR=""
 DB_PASSWORD_FILE=""
 BASE_COMPOSE_FILE=""
 MODULES_DIR=""
-WITH_LLM=0
+ENGINE_REQUEST="${WOTLK_CONTAINER_ENGINE:-auto}"
 REFRESH_CONF=0
 DRY_RUN=0
 
@@ -59,8 +60,8 @@ while [ $# -gt 0 ]; do
             BASE_COMPOSE_FILE="$2"; shift 2 ;;
         --modules-dir)
             MODULES_DIR="$2"; shift 2 ;;
-        --with-llm)
-            WITH_LLM=1; shift ;;
+        --engine)
+            ENGINE_REQUEST="$2"; shift 2 ;;
         --refresh-conf)
             REFRESH_CONF=1; shift ;;
         --dry-run)
@@ -85,6 +86,12 @@ if [ -n "${BASE_COMPOSE_FILE}" ]; then
         *) BASE_COMPOSE_FILE="$(cd "$(dirname "${BASE_COMPOSE_FILE}")";pwd)/$(basename "${BASE_COMPOSE_FILE}")" ;;
     esac
 fi
+
+# Engine detection (docker vs podman) — see container-engine.sh. DRY_RUN is
+# already parsed, so the amd64 gate and host checks relax for --dry-run.
+# shellcheck source=container-engine.sh
+. "${CURRENT_DIR}/container-engine.sh"
+container_engine_init "${ENGINE_REQUEST}" || exit 1
 
 [ -n "${DOCKER_IMAGE_TAG}" ] || DOCKER_IMAGE_TAG="master"
 # One base dir owns both the azerothcore clone and the runtime dir:
@@ -203,26 +210,29 @@ echo ""
 echo "Base dir    : ${BASE_DIR}"
 echo "Runtime dir : ${RUNTIME_DIR}"
 echo "AzerothCore : ${AZEROOTHCORE_DIR}"
+echo "Engine      : ${ENGINE} (${COMPOSE_CMD[*]})"
 echo "Image tag   : ${DOCKER_IMAGE_TAG}"
 echo "DB password : ${DB_PASSWORD_FILE}"
 if [ -n "${BASE_COMPOSE_FILE}" ]; then
     echo "Base compose: ${BASE_COMPOSE_FILE}"
 fi
-# Compose layering: clone's base file + this repo's override + the optional
-# LLM layer + the generated modules file last (compose merges `volumes`
-# additively by container path).
+# Compose layering: clone's base file + this repo's override + the podman
+# layer (only when the engine is podman) + the generated modules file last
+# (compose merges `volumes` additively by container path).
 COMPOSE_PROJECT_NAME="wotlk"
 COMPOSE_FILES="${BASE_COMPOSE_FILE:-${AZEROOTHCORE_DIR}/docker-compose.yml}"
 if [ -f "${CURRENT_DIR}/docker-compose.override.yml" ]; then
     COMPOSE_FILES="${COMPOSE_FILES}:${CURRENT_DIR}/docker-compose.override.yml"
 fi
-if [ "${WITH_LLM}" -eq 1 ]; then
-    if [ ! -f "${CURRENT_DIR}/docker-compose.llm.yml" ]; then
-        echo "LLM compose layer not found: ${CURRENT_DIR}/docker-compose.llm.yml" >&2
+if [ "${ENGINE}" = "podman" ]; then
+    # Not optional on podman: it carries security_opt label=disable, which the
+    # bind mounts need on SELinux-enforcing hosts (no-op elsewhere).
+    if [ ! -f "${CURRENT_DIR}/docker-compose.podman.yml" ]; then
+        echo "Podman compose layer not found: ${CURRENT_DIR}/docker-compose.podman.yml" >&2
         exit 1
     fi
-    COMPOSE_FILES="${COMPOSE_FILES}:${CURRENT_DIR}/docker-compose.llm.yml"
-    echo "LLM         : ac-llm started, mod-ollama-chat enabled (AC_OLLAMA_CHAT_* env)"
+    COMPOSE_FILES="${COMPOSE_FILES}:${CURRENT_DIR}/docker-compose.podman.yml"
+    echo "Podman layer: docker-compose.podman.yml (security_opt label=disable)"
 fi
 COMPOSE_FILES="${COMPOSE_FILES}:${MODULES_COMPOSE_FILE}"
 echo "Modules     : ${MODULES_DIR} -> ac-worldserver:/azerothcore/modules"
@@ -241,7 +251,7 @@ if [ "${DRY_RUN}" -eq 1 ]; then
     echo "         DOCKER_DB_ROOT_PASSWORD=\"\$(cat ${DB_PASSWORD_FILE})\""
     echo "  export COMPOSE_PROJECT_NAME=\"${COMPOSE_PROJECT_NAME}\" \\"
     echo "         COMPOSE_FILE=\"${COMPOSE_FILES}\""
-    echo "  cd ${AZEROOTHCORE_DIR} && docker compose up -d"
+    echo "  cd ${AZEROOTHCORE_DIR} && ${COMPOSE_CMD[*]} up -d"
     exit 0
 fi
 
@@ -249,18 +259,25 @@ fi
 export COMPOSE_PROJECT_NAME COMPOSE_FILE="${COMPOSE_FILES}"
 
 echo ""
-echo "Launching '${COMPOSE_PROJECT_NAME}' stack from ${AZEROOTHCORE_DIR}..."
+echo "Launching '${COMPOSE_PROJECT_NAME}' stack from ${AZEROOTHCORE_DIR} with '${COMPOSE_CMD[*]}'..."
 cd "${AZEROOTHCORE_DIR}" || exit 1
-docker compose up -d
+"${COMPOSE_CMD[@]}" up -d
 STATUS=$?
 if [ "${STATUS}" -ne 0 ]; then
-    echo "docker compose up failed (exit ${STATUS})" >&2
+    echo "${COMPOSE_CMD[*]} up failed (exit ${STATUS})" >&2
     exit "${STATUS}"
 fi
 echo ""
-docker compose ps
+"${COMPOSE_CMD[@]}" ps
 echo ""
-echo "  follow logs : docker compose logs -f ac-worldserver   # first boot: ac-db-import is slow, world/auth wait on it"
-echo "  RAS console : docker compose attach ac-worldserver    # detach: Ctrl-P then Ctrl-Q"
-echo "  stop        : bash ${CURRENT_DIR}/stop-server.sh      # add --down to also remove containers"
+# podman-compose has no attach subcommand; container names are pinned by the
+# base compose file, so the raw CLI works directly.
+if [ "${ENGINE}" = "docker" ]; then
+    ATTACH_CMD="${COMPOSE_CMD[*]} attach"
+else
+    ATTACH_CMD="${CONTAINER_CLI} attach"
+fi
+echo "  follow logs : ${COMPOSE_CMD[*]} logs -f ac-worldserver   # first boot: ac-db-import is slow, world/auth wait on it"
+echo "  RAS console : ${ATTACH_CMD} ac-worldserver               # detach: Ctrl-P then Ctrl-Q"
+echo "  stop        : bash ${CURRENT_DIR}/stop-server.sh         # add --down to also remove containers"
 exit 0

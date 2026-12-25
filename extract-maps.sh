@@ -12,8 +12,9 @@ compose 'ac-tools' service / 'tools' profile):
 
     map_extractor -> vmap4_extractor -> vmap4_assembler -> mmaps_generator
 
-Run this ON THE SERVER MACHINE (where docker, the clone and the client live),
-e.g. after bash sync-to-pc.sh. Most setups don't need this at all: the first
+Run this ON THE SERVER MACHINE (where the container engine, the clone and the
+client live; docker or podman, auto-detected), e.g. after git pull.
+Most setups don't need this at all: the first
 start-server.sh run auto-downloads prebuilt enUS maps via ac-client-data-init.
 Use this when the data must come from YOUR client (e.g. a zhCN client —
 server and client data must match) or when the download is unreachable.
@@ -40,6 +41,8 @@ Options:
   --azerothcore-dir <dir>   azerothcore-wotlk clone directory   (default: <base-dir>/azerothcore-wotlk)
   --compose-file <file>     Custom base compose file            (default: <azerothcore-dir>/docker-compose.yml;
                             only used to rebuild the tools image when it is missing)
+  --engine <name>           Container engine: docker | podman | auto
+                            (default: auto; also \$WOTLK_CONTAINER_ENGINE)
   --image-tag <tag>         Docker image tag                    (default: master)
   --yes                     Skip the confirmation prompt
   --dry-run                 Print the plan + commands, run nothing
@@ -52,7 +55,7 @@ Notes:
     which ac-worldserver reads from directly. The run is capped at
     DOCKER_TOOLS_MEM_LIMIT (default 4g) via the override's mem_limit.
   - Extraction is RAM/CPU-hungry and takes hours on typical hardware — run
-    with the local LLM unloaded.
+    it while the host has free RAM headroom.
   - mmaps_generator's config yaml is not shipped in the tools image; the
     script stages the clone's copy into the output dir for the run and
     removes it afterwards.
@@ -79,6 +82,7 @@ BASE_DIR=""
 RUNTIME_DIR=""
 AZEROOTHCORE_DIR=""
 BASE_COMPOSE_FILE=""
+ENGINE_REQUEST="${WOTLK_CONTAINER_ENGINE:-auto}"
 DOCKER_IMAGE_TAG=""
 ASSUME_YES=0
 DRY_RUN=0
@@ -98,6 +102,8 @@ while [ $# -gt 0 ]; do
             AZEROOTHCORE_DIR="$2"; shift 2 ;;
         --compose-file)
             BASE_COMPOSE_FILE="$2"; shift 2 ;;
+        --engine)
+            ENGINE_REQUEST="$2"; shift 2 ;;
         --image-tag)
             DOCKER_IMAGE_TAG="$2"; shift 2 ;;
         --yes)
@@ -123,6 +129,12 @@ fi
 
 # Same resolution rules as start-server.sh: one base dir owns the clone and
 # the runtime dir; explicit --runtime-dir/--azerothcore-dir win.
+# Engine detection (docker vs podman) — see container-engine.sh; it also does
+# the "engine reachable" preflight a plain command-exists check would miss.
+# shellcheck source=container-engine.sh
+. "${CURRENT_DIR}/container-engine.sh"
+container_engine_init "${ENGINE_REQUEST}" || exit 1
+
 [ -n "${DOCKER_IMAGE_TAG}" ] || DOCKER_IMAGE_TAG="master"
 [ -n "${BASE_DIR}" ] || BASE_DIR="${WOTLK_BASE_DIR:-$HOME/WotLK}"
 BASE_DIR="${BASE_DIR/#~/${HOME}}"
@@ -165,6 +177,15 @@ if [ ! -f "${REPO_OVERRIDE}" ]; then
     exit 1
 fi
 COMPOSE_FILES="${BASE_COMPOSE_FILE:-${AZEROOTHCORE_DIR}/docker-compose.yml}:${REPO_OVERRIDE}"
+# ac-tools bind-mounts the client dir + runtime data — same SELinux caveat as
+# the main stack, so podman runs load the label=disable layer too.
+if [ "${ENGINE}" = "podman" ]; then
+    if [ ! -f "${CURRENT_DIR}/docker-compose.podman.yml" ]; then
+        echo "Podman compose layer not found: ${CURRENT_DIR}/docker-compose.podman.yml" >&2
+        exit 1
+    fi
+    COMPOSE_FILES="${COMPOSE_FILES}:${CURRENT_DIR}/docker-compose.podman.yml"
+fi
 
 if [ ! -d "${CLIENT_DIR}" ]; then
     echo "Client dir not found: ${CLIENT_DIR}" >&2
@@ -240,30 +261,20 @@ if [ ! -f "${CLIENT_DIR}/common.MPQ" ]; then
     echo "warning: common.MPQ not found in ${CLIENT_DIR} — extracted data may be incomplete" >&2
 fi
 
-if ! command -v docker >/dev/null 2>&1; then
-    echo "docker not found — run this on the server machine" >&2
-    exit 1
-fi
-if ! docker ps >/dev/null 2>&1; then
-    echo "Cannot reach the docker daemon — is docker running on this machine?" >&2
-    exit 1
-fi
-
 # Guard: extraction writes into the same data dir the stack reads from.
-RUNNING_CONTAINERS="$(docker ps --format '{{.Names}}')"
+# stderr suppressed: a dry-run on an engine-less host stays quiet (real runs
+# already verified engine reachability in container_engine_host_checks).
+RUNNING_CONTAINERS="$("${CONTAINER_CLI}" ps --format '{{.Names}}' 2>/dev/null)"
 for c in ac-worldserver ac-client-data-init; do
     if echo "${RUNNING_CONTAINERS}" | grep -qx "${c}"; then
         echo "Error: ${c} is running — stop the stack first: bash stop-server.sh" >&2
         exit 1
     fi
 done
-if echo "${RUNNING_CONTAINERS}" | grep -qx "ac-llm"; then
-    echo "warning: ac-llm is running — extraction is RAM-hungry; consider stopping it first" >&2
-fi
 
 TOOLS_IMAGE="acore/ac-wotlk-tools:${DOCKER_IMAGE_TAG}"
 IMAGE_STATE="present"
-if ! docker image inspect "${TOOLS_IMAGE}" >/dev/null 2>&1; then
+if ! "${CONTAINER_CLI}" image inspect "${TOOLS_IMAGE}" >/dev/null 2>&1; then
     IMAGE_STATE="missing — would build it first (compiles from source)"
 fi
 
@@ -324,9 +335,9 @@ if [ "${DRY_RUN}" -eq 1 ]; then
     echo ""
     echo "Dry run — would run:"
     echo ""
-    if ! docker image inspect "${TOOLS_IMAGE}" >/dev/null 2>&1; then
+    if ! "${CONTAINER_CLI}" image inspect "${TOOLS_IMAGE}" >/dev/null 2>&1; then
         echo "  # tools image missing — build it first:"
-        echo "  (cd ${AZEROOTHCORE_DIR} && DOCKER_IMAGE_TAG=${DOCKER_IMAGE_TAG} docker compose --profile tools build ac-tools)"
+        echo "  (cd ${AZEROOTHCORE_DIR} && DOCKER_IMAGE_TAG=${DOCKER_IMAGE_TAG} ${COMPOSE_CMD[*]} --profile tools build ac-tools)"
         echo ""
     fi
     echo "  export COMPOSE_PROJECT_NAME=\"wotlk\" \\"
@@ -340,7 +351,7 @@ if [ "${DRY_RUN}" -eq 1 ]; then
     if step_selected mmaps; then
         echo "  cp ${MMAPS_CONFIG} ${RUNTIME_DIR}/data/mmaps-config.yaml   # staged for the run, removed after"
     fi
-    echo "  cd ${AZEROOTHCORE_DIR} && docker compose --profile tools run --rm ac-tools bash -c '<pipeline: ${SELECTED_STEPS}>'"
+    echo "  cd ${AZEROOTHCORE_DIR} && ${COMPOSE_CMD[*]} --profile tools run --rm ac-tools bash -c '<pipeline: ${SELECTED_STEPS}>'"
     exit 0
 fi
 
@@ -363,15 +374,15 @@ export DOCKER_IMAGE_TAG
 export DOCKER_AC_CLIENT_FOLDER="${CLIENT_DIR}"
 export DOCKER_VOL_DATA="${RUNTIME_DIR}/data"
 
-if ! docker image inspect "${TOOLS_IMAGE}" >/dev/null 2>&1; then
+if ! "${CONTAINER_CLI}" image inspect "${TOOLS_IMAGE}" >/dev/null 2>&1; then
     echo ""
     echo "==> tools image missing — building from the clone (takes a while)..."
     # Build via compose so the image gets tagged acore/ac-wotlk-tools:<tag>
     # exactly like the rest of the stack.
-    ( cd "${AZEROOTHCORE_DIR}" && docker compose --profile tools build ac-tools )
+    ( cd "${AZEROOTHCORE_DIR}" && "${COMPOSE_CMD[@]}" --profile tools build ac-tools )
     STATUS=$?
     if [ "${STATUS}" -ne 0 ]; then
-        echo "docker compose build failed (exit ${STATUS})" >&2
+        echo "${COMPOSE_CMD[*]} build failed (exit ${STATUS})" >&2
         exit "${STATUS}"
     fi
 fi
@@ -433,7 +444,7 @@ fi
 echo ""
 echo "==> extracting into ${RUNTIME_DIR}/data — this can take hours; output streams below..."
 cd "${AZEROOTHCORE_DIR}" || exit 1
-docker compose --profile tools run --rm ac-tools bash -c "${PIPELINE}"
+"${COMPOSE_CMD[@]}" --profile tools run --rm ac-tools bash -c "${PIPELINE}"
 STATUS=$?
 
 if step_selected mmaps; then
@@ -467,5 +478,5 @@ done
 
 echo ""
 echo "Restart worldserver so it loads the new data:"
-echo "  docker restart ac-worldserver    # or: bash stop-server.sh && bash start-server.sh"
+echo "  ${CONTAINER_CLI} restart ac-worldserver    # or: bash stop-server.sh && bash start-server.sh"
 exit ${MISSING}

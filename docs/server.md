@@ -1,8 +1,9 @@
 # How to build server
 ## Prerequisite
-As the docker images are built from source in Linux environment, below tools are required:
-- Docker community edition
+As the container images are built from source in Linux environment, below tools are required:
+- **Docker community edition** or **Podman** (+ a compose implementation — see [Running on podman](#running-on-podman))
 - git
+- **amd64 host** — the only supported architecture (the scripts abort early on anything else)
 
 
 ## Code Repositories
@@ -15,13 +16,14 @@ As the docker images are built from source in Linux environment, below tools are
 |mod-transmog|https://github.com/azerothcore/mod-transmog|master|
 |mod-ale|https://github.com/azerothcore/mod-ale|master (kept, but disabled at runtime via `ALE.Enabled=false`)|
 |mod-ah-bot|https://github.com/azerothcore/mod-ah-bot|master|
-|mod-ollama-chat|https://github.com/DustinHendrickson/mod-ollama-chat|main|
 |mod-aoe-loot|https://github.com/azerothcore/mod-aoe-loot|main|
 
 For exploring available modules, access [Azerothcore Catalogue](https://www.azerothcore.org/catalogue.html#/)
 
 ## (Optional) Proxy Setting
 This helps a lot when pulling packages/code in container
+
+Docker (daemon reads a systemd drop-in):
 ```bash
 # Ubuntu 26.04
 cat <<EOF | sudo tee /etc/systemd/system/docker.service.d/http-proxy.conf
@@ -32,6 +34,15 @@ Environment="NO_PROXY=localhost,127.0.0.1,192.168.0.0/16"
 EOF
 sudo systemctl daemon-reload
 sudo systemctl restart docker
+```
+
+Podman (daemon-less — pass the proxy through the environment of the build, or
+persist it in `containers.conf`, e.g. `~/.config/containers/containers.conf`):
+```bash
+export HTTP_PROXY=http://[PROXY_IP]:[PROXY_PORT]
+export HTTPS_PROXY=http://[PROXY_IP]:[PROXY_PORT]
+export NO_PROXY=localhost,127.0.0.1,192.168.0.0/16
+# run the compose build in the same shell, or add the vars under [containers] env in containers.conf
 ```
 
 ## Clone code and Build images locally
@@ -45,9 +56,9 @@ cd azerothcore-wotlk/modules
 git clone <MODULE_GITHUB_LINK>
 # Once the code is downloaded, build images from source
 cd ../
-DOCKER_IMAGE_TAG=v20261113 docker compose build
+DOCKER_IMAGE_TAG=v20261113 docker compose build   # podman: DOCKER_IMAGE_TAG=v20261113 podman-compose build
 # Check images after image building
-docker images
+docker images                                     # podman: podman images
 ```
 
 ## (Optional) Maps data
@@ -57,15 +68,15 @@ The server needs five data dirs — `maps/`, `dbc/`, `Cameras/`, `vmaps/`, `mmap
 On first startup `ac-client-data-init` downloads a prebuilt `data.zip` from [wowgaming/client-data](https://github.com/wowgaming/client-data) and extracts it there. It is idempotent via a `data-version` marker inside the data dir (delete `runtime/data/data-version` to force a re-download). To speed things up you can also download the zip with any tool and extract it into the data dir yourself.
 
 ### Extract from a real client (`extract-maps.sh`)
-Needed when the data must come from **your** client — e.g. a `zhCN` client — or when the download source is unreachable. The repo helper [`extract-maps.sh`](../extract-maps.sh) runs the compose `ac-tools` service (`acore/ac-wotlk-tools`, behind the `tools` profile — the base compose file lives inside the clone, so the image's build context resolves there) through the full pipeline — `map_extractor` → `vmap4_extractor` → `vmap4_assembler` → `mmaps_generator`. Both volumes come from the compose files: the client MPQ dir via the base file's `DOCKER_AC_CLIENT_FOLDER` mount, the output dir via this repo's `docker-compose.override.yml` (`DOCKER_VOL_DATA` → `/azerothcore/env/client`, the extractors' working dir) — i.e. straight into `<runtime-dir>/data`, which `ac-worldserver` already mounts read-only. No sudo needed; docker runs as the user.
+Needed when the data must come from **your** client — e.g. a `zhCN` client — or when the download source is unreachable. The repo helper [`extract-maps.sh`](../extract-maps.sh) runs the compose `ac-tools` service (`acore/ac-wotlk-tools`, behind the `tools` profile — the base compose file lives inside the clone, so the image's build context resolves there) through the full pipeline — `map_extractor` → `vmap4_extractor` → `vmap4_assembler` → `mmaps_generator`. Both volumes come from the compose files: the client MPQ dir via the base file's `DOCKER_AC_CLIENT_FOLDER` mount, the output dir via this repo's `docker-compose.override.yml` (`DOCKER_VOL_DATA` → `/azerothcore/env/client`, the extractors' working dir) — i.e. straight into `<runtime-dir>/data`, which `ac-worldserver` already mounts read-only. No sudo needed; the container engine runs as the user (rootless podman works too).
 
-Run it **on the server machine** (after `sync-to-pc.sh` or `git pull`; the client files must live there too). Recommended order — start the stack once, stop it, extract, restart:
+Run it **on the server machine** (after `git pull`; the client files must live there too). Recommended order — start the stack once, stop it, extract, restart:
 
 ```bash
 bash start-server.sh            # first boot: ac-db-import + auto-download fill runtime/data
 bash stop-server.sh
 bash extract-maps.sh --client-dir /path/to/client/Data --image-tag v20261113
-docker restart ac-worldserver   # worldserver loads map data at boot
+docker restart ac-worldserver   # worldserver loads map data at boot; podman: podman restart ac-worldserver
 ```
 
 The client dir must hold the MPQs in the multi-locale layout the extractors expect: `common.MPQ`, `patch*.MPQ` plus per-locale subdirs like `enUS/locale-enUS.MPQ`, `zhCN/locale-zhCN.MPQ` (this matches the multi-language packs in `docs/client.md`). Passing the client root (the folder with `Wow.exe` + `Data/`) also works — the script descends into `Data/` automatically.
@@ -74,11 +85,11 @@ Useful flags:
 - `--steps map,vmap,assemble,mmaps` — run a subset; default is all four. Use it to resume/retry after a failure (e.g. `--steps assemble` after an interrupted `vmap`; `Buildings/` intermediate data is kept until `assemble` succeeds).
 - `--fresh` — wipe `maps/dbc/Cameras/vmaps/mmaps` in the output dir before extracting (clean replacement; keeps `data-version`, see notes).
 - `--dry-run` — print the plan + commands without running anything.
-- `--base-dir` / `--runtime-dir` / `--azerothcore-dir` / `--image-tag` — same meanings as in `start-server.sh`.
+- `--base-dir` / `--runtime-dir` / `--azerothcore-dir` / `--image-tag` / `--engine` — same meanings as in `start-server.sh`.
 
 Notes:
-- The run is capped at `DOCKER_TOOLS_MEM_LIMIT` (default `4g`) via the override's `ac-tools` `mem_limit`, and takes hours on typical hardware — run it with the local LLM unloaded. The script refuses to run while `ac-worldserver`/`ac-client-data-init` is up, and warns if `ac-llm` is running.
-- If the tools image for your tag is missing, the script builds it first (`docker compose --profile tools build ac-tools`, compiles from source).
+- The run is capped at `DOCKER_TOOLS_MEM_LIMIT` (default `4g`) via the override's `ac-tools` `mem_limit`, and takes hours on typical hardware — run it while the host has free RAM headroom. The script refuses to run while `ac-worldserver`/`ac-client-data-init` is up.
+- If the tools image for your tag is missing, the script builds it first (`docker compose --profile tools build ac-tools` or `podman-compose --profile tools build ac-tools`, compiles from source).
 - `mmaps_generator` needs a `mmaps-config.yaml` that the tools image does not ship; the script stages the clone's copy into the data dir for the run and removes it afterwards.
 - **Existing data**: the extractors overwrite `maps/`, `vmaps/`, `mmaps/` in place, but **skip files that already exist** in `dbc/` and `Cameras/`, and refuse to run on a polluted `Buildings/` (the script auto-cleans that). Re-extracting over an auto-downloaded data dir would therefore keep the old DBCs/cameras — use `--fresh` for a clean replacement; it wipes the five subdirs first and deliberately keeps the `data-version` marker (deleting it — e.g. by wiping the whole data dir — would make `ac-client-data-init` re-download the zip on next startup and mix it back in). The script reports what it finds in the output dir before running.
 - **Multiple locales**: with e.g. `enUS/` + `zhTW/` + `zhCN/` in the client dir, `map_extractor` uses the first detected locale (order: enGB, enUS, …, zhCN, zhTW — the script prints it) for `maps/`, the base `dbc/` and `Cameras/`, and extracts the other locales' DBCs into `dbc/<locale>/` subdirs. The worldserver loads those as per-locale string overlays at boot (locale-name features like auction-house name search), so **one extraction serves enUS and zhTW/zhCN clients at once**. Map/building geometry lives in the shared `common`/`patch` MPQs and is locale-independent — what must match the players' clients is the client **build**, not the locale. Per-player UI text (quests/items/creature dialogue/MOTD) is served from the DB `*_locale` tables keyed by `account.locale` — independent of this data.
@@ -159,11 +170,12 @@ cp tools/locale/db.env.example ~/.config/wotlk/locale_db.env   # fill + chmod 60
 .venv/bin/python tools/locale/locale_tool.py apply --file tools/locale/out/zhTW/04_creature_text_locale.sql
 ```
 
-Machine translation (for rows with no zhCN source) is **opt-in and external
-only**: set `LOCALE_LLM_URL` / `LOCALE_LLM_MODEL` in the env file. The local
-`localhost:8090` / `ac-llm` model is reserved for playerbots and is rejected by
-the tool. Without an endpoint, `build` does OpenCC only and lists the rest in
-`out/pending.csv`.
+Machine translation (for rows with no zhCN source) is **opt-in**: point the
+tool at any OpenAI-compatible endpoint via `--llm-url` / `LOCALE_LLM_MODEL`
+CLI args or `LOCALE_LLM_URL` / `LOCALE_LLM_MODEL` in the env file — local or
+remote; the model service itself is started and maintained elsewhere (this
+repo has no LLM launch scripts). Without an endpoint, `build` does OpenCC only
+and lists the rest in `out/pending.csv`.
 
 After import, `.reload <table>_locale` works for most tables; `quest_greeting_locale`,
 `trainer_locale`, `acore_string_locale`, `module_string_locale` and
@@ -204,60 +216,84 @@ WHERE id = 1;
 ## Create first account
 ```bash
 # Attach to the worldserver RAS console; detach with Ctrl-P then Ctrl-Q
-docker compose attach ac-worldserver
+docker compose attach ac-worldserver   # podman: podman attach ac-worldserver
 
 account create ACCOUNT_NAME PASSWORD EMAIL
 account set addon ACCOUNT_NAME 2
 account set gmlevel ACCOUNT_NAME 3 -1
 ```
 
-## (Optional) Bot AI model (llama.cpp + mod-ollama-chat)
+## Running on podman
 
-Give bots (and any chat channel using the module) answers from a local LLM. The
-optional compose layer `docker-compose.llm.yml` runs Qwen3.6-35B-A3B in a
-llama.cpp Vulkan container (`ac-llm`, see the llama.cpp section of
-[ai-pc-practice/local-llm-servers.md](https://github.com/liuysh1985/ai-pc-practice)
-for how the model and flags were tuned on the Strix Halo) and wires
-mod-ollama-chat to it over the compose network — no host port needed.
+All scripts (`start-server.sh`, `stop-server.sh`, `extract-maps.sh`) work with
+podman. Engine auto-detection order: `docker compose` → `podman-compose` →
+`podman compose`; pin one with `--engine docker|podman` or `WOTLK_CONTAINER_ENGINE`.
+Prefer the **`podman-compose`** package (≥ 1.2): the fork's base compose uses
+long-form `depends_on` conditions, which the old `podman compose` shim (it
+delegates to docker-compose or buildah) does not handle.
 
-```bash
-# RAM: ac-llm caps at 48G and REPLACES the manual ~100G LLM. Stop that one first.
-bash start-server.sh --with-llm
-```
+### Install (tier-1 distros)
+| Distro | Command |
+|---|---|
+| Arch | `sudo pacman -S podman podman-compose aardvark-dns fuse-overlayfs` |
+| Fedora | `sudo dnf install podman podman-compose` (aardvark-dns preinstalled) |
+| Ubuntu | `sudo apt install podman podman-compose` (if the packaged podman-compose is < 1.2: `pipx install podman-compose`) |
 
-How it works: any worldserver conf option can be overridden by an env var named
-`AC_<OPTION_NAME>` (prefix `AC_`, dots to `_`, camelCase split to `_UPPER`), and
-the env var wins over the conf file. The layer sets exactly:
+The scripts print these hints automatically when a needed tool is missing.
 
-| Env var | Default | Conf option |
+### Rootless setup checklist
+1. **subuid/subgid ranges** (usually automatic; check with
+   `cat /etc/subuid`): `sudo usermod --add-subuids 100000-165535
+   --add-subgids 100000-165535 $USER`, then re-login.
+2. **Service-name DNS** (`ac-worldserver` resolving `ac-database` on
+   `ac-network`) needs `aardvark-dns` installed (Arch: it is a separate package).
+3. **SELinux** (Fedora and friends): the repo ships `docker-compose.podman.yml`
+   (`security_opt: label=disable` on every service that bind-mounts the runtime);
+   the scripts append it to the compose chain automatically when engine=podman.
+   Without it the containers cannot read `$RUNTIME_DIR`. No-op on Arch/Ubuntu.
+4. **cgroup v2** is required for `mem_limit` to be enforced (all tier-1 distros
+   default to it). On cgroup v1 podman silently ignores the limit.
+5. **`restart: unless-stopped`** works rootless only through podman's restart
+   service — enable both it and lingering, or the stack stays down after reboot:
+   ```bash
+   systemctl --user enable --now podman-restart.service
+   loginctl enable-linger $USER
+   ```
+
+### podman-specific differences
+- No daemon: proxy for image builds comes from your shell env or
+  `containers.conf` (see "Proxy Setting" above), not a systemd drop-in.
+- `podman-compose` has no `attach`: use `podman attach ac-worldserver` for the
+  RAS console (container names are pinned by the base compose file). Likewise
+  `podman logs -f ac-worldserver`, `podman exec -it ac-database mysql -p…`.
+- OOM triage: `podman inspect --format '{{.State.OOMKilled}}' ac-worldserver`.
+- `DOCKER_*` env var names are plain compose interpolation — keep using them
+  unchanged under podman.
+
+## Syncing images / runtime data to another host
+
+Two one-way scripts, each with `--dry-run`; all take `--target-ip` / `--port`
+and only need ssh + a container CLI on the sending side (repo files go the git
+way — push `origin`, `git pull` on the target):
+
+| Script | Moves | How |
 |---|---|---|
-| `OLLAMA_CHAT_ENABLE` | `1` | `OllamaChat.Enable` |
-| `OLLAMA_CHAT_PROVIDER` | `openai` | `OllamaChat.Provider` (llama.cpp speaks OpenAI API) |
-| `OLLAMA_CHAT_URL` | `http://ac-llm:8080/v1/chat/completions` | `OllamaChat.Url` |
-| `OLLAMA_CHAT_MODEL` | `Qwen3.6-35B-A3B` | `OllamaChat.Model` (the `--alias`) |
-| `OLLAMA_CHAT_MAX_CONCURRENCY` | `1` | `OllamaChat.MaxConcurrentQueries` (single llama slot) |
+| `sync-images-to-pc.sh` | the five `acore/ac-wotlk-*` images at `--tag` | `save \| gzip \| ssh \| load` (docker/podman on either side) |
+| `sync-runtime-to-pc.sh` | the four databases + `runtime/data` (maps/dbc/vmaps/mmaps) | streamed `mysqldump --single-transaction` into the remote `ac-database` container + rsync |
 
-All are host-env tunables (export before `start-server.sh`). Without
-`--with-llm` nothing is set and the module stays disabled per
-`conf/modules/mod_ollama_chat.conf` (`OllamaChat.Enable = 0`). Tune the other
-module options (personality, RAG, say channels…) conf-side as usual.
-
-The layer also silences the playerbots module's canned chatter — bots have a
-real LLM voice now — by pinning `Playerbots.EnableBroadcasts`, `.RandomBotTalk`,
-`.RandomBotEmote`, `.RandomBotSuggestDungeons`, `.EnableGreet` and
-`.RandomBotSayWithoutMaster` to 0 via `AC_PLAYERBOTS_*` env vars (deliberate
-bundle, not host-env tunables; note this fork's keys are `Playerbots.*`, plural).
+Typical "move the whole server to a new host" order:
 
 ```bash
-# Smoke test the model endpoint (host debug port; 8080 belongs to other LLM servers)
-curl -s http://localhost:8090/v1/chat/completions \
-  -d '{"model":"Qwen3.6-35B-A3B","messages":[{"role":"user","content":"Hello"}]}' \
-  | head -c 400
-
-# The model takes a while to load 35B weights; watch for "server is listening":
-docker compose logs -f ac-llm
+# on the sending host:
+bash sync-images-to-pc.sh    --target-ip <IP> --tag <your-tag>
+bash sync-runtime-to-pc.sh   --target-ip <IP>
+# on the new host:
+cd ~/Build-Own-WotLK-Server && git pull && bash start-server.sh --refresh-conf --image-tag <your-tag>
 ```
 
-Worldserver logs `> Config: Found config value 'OllamaChat.Url' from environment
-variable 'AC_OLLAMA_CHAT_URL'` at boot when the wiring is active. `stop-server.sh`
-always includes the LLM layer, so `stop`/`--down` also reap `ac-llm`.
+Notes: the runtime script REPLACES the remote databases and map data (remote
+world/auth are stopped during the restore, restarted after); it never sends
+conf templates (repo wins via `--refresh-conf`) or the MySQL root password
+(server-level — the remote keeps the one in its own `runtime/db.password`).
+If the host's IP changed, update `acore_auth.realmlist` (see "Update realmlist"
+above) and the clients' realmlist.

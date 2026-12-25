@@ -1,0 +1,42 @@
+# docker-compose.podman.yml — podman-only compose layer.
+#
+# start-server.sh / stop-server.sh append this to COMPOSE_FILE ONLY when the
+# selected engine is podman; docker runs never load it. It is a static,
+# checked-in layer (like docker-compose.override.yml) — nothing generates it.
+#
+# What it does:
+#   security_opt: label=disable — the base clone compose file, this repo's
+#   override, and the generated modules file bind-mount host paths under
+#   <base-dir>/runtime without SELinux :Z labels (the base file is upstream and
+#   off-limits, so we cannot add labels there). On SELinux-enforcing hosts
+#   (Fedora default) those mounts hit "Permission denied" without this. On
+#   Arch/Ubuntu (no SELinux in use) podman ignores the option — a harmless
+#   no-op kept for portability across the supported distros.
+#
+# What does NOT need patching (podman >= 4 / podman-compose >= 1.2 handle it):
+#   restart: unless-stopped (native; survives reboot via podman-restart.service),
+#   long-form depends_on conditions, healthchecks ($$ escaping), profiles,
+#   env_file, mem_limit / memswap_limit, and the compose-specific `:delegated`
+#   volume option the base file carries (podman-compose strips it).
+#
+# Setup requirements and distro notes: docs/server.md "Running on podman".
+
+services:
+  ac-database:
+    security_opt:
+      - label=disable
+  ac-db-import:
+    security_opt:
+      - label=disable
+  ac-worldserver:
+    security_opt:
+      - label=disable
+  ac-authserver:
+    security_opt:
+      - label=disable
+  ac-client-data-init:
+    security_opt:
+      - label=disable
+  ac-tools:
+    security_opt:
+      - label=disable
