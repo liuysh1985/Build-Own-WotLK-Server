@@ -2,7 +2,9 @@
 # One-way sync of locally built/pulled container images to the WotLK server PC
 # over SSH:  <local cli> save | gzip | ssh <remote> '<remote cli> load'
 # Works with docker and/or podman on either side (the archive format is
-# compatible; both CLIs auto-detect gzip on load). Companion of
+# compatible; both CLIs auto-detect gzip on load; podman stores the loaded
+# images as localhost/acore/... — bare acore/... refs still resolve to them).
+# Every load is verified remotely afterwards via image inspect. Companion of
 # sync-runtime-to-pc.sh (databases + map data); repo files go the git way.
 set -o pipefail
 CURRENT_DIR=$(cd `dirname $0`;pwd)
@@ -172,8 +174,31 @@ RC=$?
 
 echo ""
 if [ ${RC} -eq 0 ]; then
+    # --- verify the load landed; podman fully-qualifies registry-less images
+    # as localhost/<name> — print the stored refs so the prefix is visible at
+    # sync time (bare acore/... refs still resolve to them).
+    echo "==> verifying on ${TARGET_IP}"
+    MISSING_REMOTE=()
+    for img in "${OK_IMAGES[@]}"; do
+        stored="$(ssh -T -o ConnectTimeout=10 -p "${SSH_PORT}" ${SSH_ID_OPT} "${SSH_TARGET}" \
+            "${REMOTE_CLI} image inspect -f '{{range .RepoTags}}{{.}} {{end}}' '${img}'" 2>/dev/null)" || stored=""
+        if [ -n "${stored}" ]; then
+            echo "  OK  ${img}  ->  ${stored}"
+        else
+            MISSING_REMOTE+=("${img}")
+            echo "  MISSING  ${img}" >&2
+        fi
+    done
+    if [ ${#MISSING_REMOTE[@]} -gt 0 ]; then
+        echo "Load verification FAILED — not resolvable on ${TARGET_IP}:" >&2
+        for img in "${MISSING_REMOTE[@]}"; do echo "  ${img}" >&2; done
+        exit 1
+    fi
+    echo ""
     echo "Images loaded on ${TARGET_IP}. The PC stack uses them as-is with the same tag:"
     echo "  bash start-server.sh --image-tag ${TAG}"
+    echo "(on podman hosts 'podman images' prints them with a localhost/ prefix —"
+    echo " compose's bare acore/... references resolve to those; no retagging needed.)"
 else
     echo "Image sync failed (exit ${RC}). The ssh target needs permission to ${REMOTE_CLI} load (root or rootless podman)." >&2
 fi

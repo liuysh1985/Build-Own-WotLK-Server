@@ -261,6 +261,12 @@ The scripts print these hints automatically when a needed tool is missing.
    ```
 
 ### podman-specific differences
+- **Image names are fully qualified**: podman stores (and `podman images`
+  prints) registry-less images with a `localhost/` prefix —
+  `localhost/acore/ac-wotlk-worldserver:<tag>`. This is display/storage
+  normalization only: the compose files' bare `acore/ac-wotlk-*:<tag>`
+  references resolve to the stored copy without any network pull, and
+  `sync-images-to-pc.sh` verifies exactly that after every load. No retagging.
 - No daemon: proxy for image builds comes from your shell env or
   `containers.conf` (see "Proxy Setting" above), not a systemd drop-in.
 - `podman-compose` has no `attach`: use `podman attach ac-worldserver` for the
@@ -278,7 +284,7 @@ way — push `origin`, `git pull` on the target):
 
 | Script | Moves | How |
 |---|---|---|
-| `sync-images-to-pc.sh` | the five `acore/ac-wotlk-*` images at `--tag` | `save \| gzip \| ssh \| load` (docker/podman on either side) |
+| `sync-images-to-pc.sh` | the five `acore/ac-wotlk-*` images at `--tag` | `save \| gzip \| ssh \| load` (docker/podman on either side) + remote `image inspect` verification |
 | `sync-runtime-to-pc.sh` | the MySQL data dir + `runtime/data` (maps/dbc/vmaps/mmaps) | cold copy: both stacks' world/auth/db stopped, datadir + `db.password` rsynced, then rsync of `runtime/data` |
 
 Typical "move the whole server to a new host" order:
