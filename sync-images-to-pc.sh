@@ -22,6 +22,7 @@ Options:
   --target-ip <ip>    Target host (required)
   --port <port>       SSH port                             (default: 22)
   --user <user>       SSH user                             (default: your local username / ~/.ssh/config)
+  --identity <file>   SSH private key                      (default: \$WOTLK_SSH_IDENTITY or ssh's own selection)
   --tag <tag>         Image tag of the default image list  (default: \$DOCKER_IMAGE_TAG or master)
   --image <ref>       Sync this image instead of the defaults; repeatable
   --engine <name>     Local CLI: docker | podman | auto    (default: auto; remote CLI is auto-detected)
@@ -39,6 +40,7 @@ EOF
 TARGET_IP=""
 SSH_PORT="22"
 SSH_USER=""
+SSH_ID="${WOTLK_SSH_IDENTITY:-}"
 TAG="${DOCKER_IMAGE_TAG:-master}"
 IMAGES=()
 ENGINE_REQUEST="auto"
@@ -51,6 +53,7 @@ while [ $# -gt 0 ]; do
         --target-ip)   TARGET_IP="$2"; shift 2 ;;
         --port)        SSH_PORT="$2"; shift 2 ;;
         --user)        SSH_USER="$2"; shift 2 ;;
+        --identity)    SSH_ID="$2"; shift 2 ;;
         --tag)         TAG="$2"; shift 2 ;;
         --image)       IMAGES+=("$2"); shift 2 ;;
         --engine)      ENGINE_REQUEST="$2"; shift 2 ;;
@@ -71,6 +74,11 @@ if [ -z "${TARGET_IP}" ]; then
     exit 1
 fi
 SSH_TARGET="${SSH_USER:+${SSH_USER}@}${TARGET_IP}"
+SSH_ID_OPT=""
+if [ -n "${SSH_ID}" ]; then
+    [ "${DRY_RUN}" -eq 1 ] || [ -f "${SSH_ID}" ] || { echo "Identity file not found: ${SSH_ID}" >&2; exit 1; }
+    SSH_ID_OPT="-i ${SSH_ID} -o IdentitiesOnly=yes"
+fi
 
 # --- local CLI (only the raw docker/podman command is needed here, no compose)
 LOCAL_CLI=""
@@ -100,13 +108,13 @@ if [ ${#IMAGES[@]} -eq 0 ]; then
 fi
 
 if [ "${DRY_RUN}" -eq 1 ]; then
-    echo "Dry run — would stream to ${SSH_TARGET} via ssh -p ${SSH_PORT}:"
+    echo "Dry run — would stream to ${SSH_TARGET} via ssh -p ${SSH_PORT}${SSH_ID:+, key ${SSH_ID}}:"
     echo ""
     echo "  local CLI : ${LOCAL_CLI}   (remote CLI auto-detected over ssh)"
     echo "  images    :"
     for img in "${IMAGES[@]}"; do echo "    ${img}"; done
     echo ""
-    echo "  ${LOCAL_CLI} save ${IMAGES[*]} $( [ "${COMPRESS}" -eq 1 ] && echo "| gzip |" ) ssh -T -p ${SSH_PORT} ${SSH_TARGET} '<remote cli> load'"
+    echo "  ${LOCAL_CLI} save ${IMAGES[*]} $( [ "${COMPRESS}" -eq 1 ] && echo "| gzip |" ) ssh -T -p ${SSH_PORT} ${SSH_ID_OPT} ${SSH_TARGET} '<remote cli> load'"
     echo ""
     echo "Note: docker load / podman load detect the gzip stream automatically."
     exit 0
@@ -136,7 +144,7 @@ fi
 [ ${#OK_IMAGES[@]} -gt 0 ] || { echo "Nothing to sync." >&2; exit 1; }
 
 # --- remote CLI detection
-REMOTE_CLI="$(ssh -T -o ConnectTimeout=10 -p "${SSH_PORT}" "${SSH_TARGET}" \
+REMOTE_CLI="$(ssh -T -o ConnectTimeout=10 -p "${SSH_PORT}" ${SSH_ID_OPT} "${SSH_TARGET}" \
     'command -v docker >/dev/null 2>&1 && echo docker || { command -v podman >/dev/null 2>&1 && echo podman; }')" || REMOTE_CLI=""
 if [ -z "${REMOTE_CLI}" ]; then
     echo "No docker/podman found on ${TARGET_IP} (ssh -p ${SSH_PORT}). Install one first." >&2
@@ -156,9 +164,9 @@ echo ""
 
 # --- stream: save | [gzip] | ssh 'load'   (load auto-detects gzip)
 if [ "${COMPRESS}" -eq 1 ]; then
-    "${LOCAL_CLI}" save "${OK_IMAGES[@]}" | gzip | ssh -T -p "${SSH_PORT}" "${SSH_TARGET}" "${REMOTE_CLI} load"
+    "${LOCAL_CLI}" save "${OK_IMAGES[@]}" | gzip | ssh -T -p "${SSH_PORT}" ${SSH_ID_OPT} "${SSH_TARGET}" "${REMOTE_CLI} load"
 else
-    "${LOCAL_CLI}" save "${OK_IMAGES[@]}" | ssh -T -p "${SSH_PORT}" "${SSH_TARGET}" "${REMOTE_CLI} load"
+    "${LOCAL_CLI}" save "${OK_IMAGES[@]}" | ssh -T -p "${SSH_PORT}" ${SSH_ID_OPT} "${SSH_TARGET}" "${REMOTE_CLI} load"
 fi
 RC=$?
 
