@@ -279,7 +279,7 @@ way — push `origin`, `git pull` on the target):
 | Script | Moves | How |
 |---|---|---|
 | `sync-images-to-pc.sh` | the five `acore/ac-wotlk-*` images at `--tag` | `save \| gzip \| ssh \| load` (docker/podman on either side) |
-| `sync-runtime-to-pc.sh` | the four databases + `runtime/data` (maps/dbc/vmaps/mmaps) | streamed `mysqldump --single-transaction` into the remote `ac-database` container + rsync |
+| `sync-runtime-to-pc.sh` | the MySQL data dir + `runtime/data` (maps/dbc/vmaps/mmaps) | cold copy: both stacks' world/auth/db stopped, datadir + `db.password` rsynced, then rsync of `runtime/data` |
 
 Typical "move the whole server to a new host" order:
 
@@ -291,9 +291,13 @@ bash sync-runtime-to-pc.sh   --target-ip <IP>
 cd ~/Build-Own-WotLK-Server && git pull && bash start-server.sh --refresh-conf --image-tag <your-tag>
 ```
 
-Notes: the runtime script REPLACES the remote databases and map data (remote
-world/auth are stopped during the restore, restarted after); it never sends
-conf templates (repo wins via `--refresh-conf`) or the MySQL root password
-(server-level — the remote keeps the one in its own `runtime/db.password`).
+Notes: the runtime script REPLACES the remote databases and map data. It
+copies the MySQL data dir cold — local and remote world/auth/db are stopped for
+the transfer and the LOCAL stack is left stopped afterwards. The MySQL root
+password travels inside the datadir, so the remote's `runtime/db.password` is
+overwritten with the local one; if it differed, the remote stack is left down on
+purpose and needs `bash start-server.sh` there to recreate its containers
+against the new password (the script does this automatically when the password
+is unchanged). It never sends conf templates (repo wins via `--refresh-conf`).
 If the host's IP changed, update `acore_auth.realmlist` (see "Update realmlist"
 above) and the clients' realmlist.
