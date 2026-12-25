@@ -42,6 +42,7 @@ is synced too); if it changed on the remote, the remote is left down for
 Options:
   --target-ip <ip>        Target host (required)
   --port <port>           SSH port                              (default: 22)
+  --user <user>           SSH user                              (default: your local username / ~/.ssh/config)
   --base-dir <dir>        Local base dir                        (default: \$WOTLK_BASE_DIR or ~/WotLK)
   --remote-base-dir <dir> Base dir on the target                (default: ~/WotLK; plain path, no spaces)
   --engine <name>         Local CLI: docker | podman | auto     (default: auto; remote CLI auto-detected)
@@ -59,6 +60,7 @@ EOF
 
 TARGET_IP=""
 SSH_PORT="22"
+SSH_USER=""
 BASE_DIR="${WOTLK_BASE_DIR:-$HOME/WotLK}"
 REMOTE_BASE="~/WotLK"
 ENGINE_REQUEST="auto"
@@ -71,6 +73,7 @@ while [ $# -gt 0 ]; do
     case "$1" in
         --target-ip)        TARGET_IP="$2"; shift 2 ;;
         --port)             SSH_PORT="$2"; shift 2 ;;
+        --user)             SSH_USER="$2"; shift 2 ;;
         --base-dir)         BASE_DIR="$2"; shift 2 ;;
         --remote-base-dir)  REMOTE_BASE="$2"; shift 2 ;;
         --engine)           ENGINE_REQUEST="$2"; shift 2 ;;
@@ -91,6 +94,7 @@ if [ -z "${TARGET_IP}" ]; then
     usage >&2
     exit 1
 fi
+SSH_TARGET="${SSH_USER:+${SSH_USER}@}${TARGET_IP}"
 if [ "${SKIP_DB}" -eq 1 ] && [ "${SKIP_DATA}" -eq 1 ]; then
     echo "Nothing to do: --skip-db and --skip-data are both set." >&2
     exit 1
@@ -114,7 +118,7 @@ detect_local_cli() {
 
 if [ "${DRY_RUN}" -eq 1 ]; then
     LOCAL_CLI="$(detect_local_cli "${ENGINE_REQUEST}")" || LOCAL_CLI="<local cli>"
-    echo "Dry run — would migrate ${RUNTIME_DIR} to ${TARGET_IP} via ssh -p ${SSH_PORT}:"
+    echo "Dry run — would migrate ${RUNTIME_DIR} to ${SSH_TARGET} via ssh -p ${SSH_PORT}:"
     echo ""
     echo "  0. stop remote ac-worldserver/ac-authserver if running (quiet maps + DB writes)"
     if [ "${SKIP_DB}" -eq 0 ]; then
@@ -163,7 +167,7 @@ if [ "${SKIP_DB}" -eq 0 ]; then
     fi
 fi
 
-SSH_BASE="ssh -T -o ConnectTimeout=10 -p ${SSH_PORT} ${TARGET_IP}"
+SSH_BASE="ssh -T -o ConnectTimeout=10 -p ${SSH_PORT} ${SSH_TARGET}"
 
 # --- remote CLI
 REMOTE_CLI="$(${SSH_BASE} 'command -v docker >/dev/null 2>&1 && echo docker || { command -v podman >/dev/null 2>&1 && echo podman; }')" || REMOTE_CLI=""
@@ -259,12 +263,12 @@ if [ "${SKIP_DB}" -eq 0 ]; then
 
     echo "==> copying MySQL data dir ${RUNTIME_DIR}/db/ -> ${TARGET_IP}:${REMOTE_DB_DIR}/"
     rsync -rlptv --delete -e "ssh -p ${SSH_PORT}" \
-        "${RUNTIME_DIR}/db/" "${TARGET_IP}:${REMOTE_DB_DIR}/" \
+        "${RUNTIME_DIR}/db/" "${SSH_TARGET}:${REMOTE_DB_DIR}/" \
         || fail "Datadir rsync failed (permissions? the resolved dir may be root-owned). Do NOT start the remote MySQL on a partial copy — re-run to resume."
 
     echo "==> syncing db.password (the root password travels inside the datadir)"
     rsync -rlpt -e "ssh -p ${SSH_PORT}" \
-        "${RUNTIME_DIR}/db.password" "${TARGET_IP}:${REMOTE_BASE}/runtime/db.password" \
+        "${RUNTIME_DIR}/db.password" "${SSH_TARGET}:${REMOTE_BASE}/runtime/db.password" \
         || fail "Could not copy db.password to ${TARGET_IP}:${REMOTE_BASE}/runtime/."
 
     if [ "${REMOTE_DB_PW_OLD}" = "${LOCAL_DB_PW}" ]; then
@@ -302,7 +306,7 @@ if [ "${SKIP_DATA}" -eq 0 ]; then
     fi
     echo "==> rsyncing ${RUNTIME_DIR}/data/ -> ${TARGET_IP}:${REMOTE_BASE}/runtime/data/ ${RSYNC_DELETE}"
     rsync -avz ${RSYNC_DELETE} -e "ssh -p ${SSH_PORT}" \
-        "${RUNTIME_DIR}/data/" "${TARGET_IP}:${REMOTE_BASE}/runtime/data/" \
+        "${RUNTIME_DIR}/data/" "${SSH_TARGET}:${REMOTE_BASE}/runtime/data/" \
         || fail "Data rsync failed (re-run to resume)."
 fi
 
